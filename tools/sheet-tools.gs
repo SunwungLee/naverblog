@@ -4,9 +4,9 @@
  *
  * - 네이버 검색광고 API(공식) 의 키워드 도구를 쓴다. 네이버 화면을 긁어 오지 않는다.
  * - 키는 사용자 본인의 구글 계정(UserProperties)에만 저장한다. 시트·저장소·AI 에는 남지 않는다.
- * - '글감' 탭에서 상태가 대기·쓰기인 줄만 채운다. 열은 2행의 제목 이름으로 찾는다.
+ * - 블로그 탭(2행에 번호·상태·글감 (검색어)·형식 제목이 있는 탭) 전부에서 상태가 대기·쓰기인 줄만 채운다.
  */
-const TAB = '글감';
+const NEEDED = ['번호', '상태', '글감 (검색어)', '형식'];
 const RELATED_TAB = '검색어 자료';
 const VOLUME = '월 검색량';
 const HOST = 'https://api.searchad.naver.com';
@@ -44,33 +44,46 @@ function fillVolumes() {
     return;
   }
   const book = SpreadsheetApp.getActive();
-  const sheet = book.getSheetByName(TAB);
-  let head = headers_(sheet);
-  for (const name of ['번호', '상태', '글감 (검색어)', '형식']) {
-    if (!head[name]) {
-      ui.alert("'" + TAB + "' 탭 2행에서 '" + name + "' 제목을 찾지 못했습니다.");
-      return;
-    }
+  const blogs = book.getSheets().filter((s) => { const h = headers_(s); return NEEDED.every((name) => h[name]); });
+  if (!blogs.length) {
+    ui.alert('블로그 탭을 찾지 못했습니다. 2행 제목이 ' + NEEDED.join(', ') + ' 인지 확인해 주세요.');
+    return;
   }
+  const today = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+  const related = [];
+  let done = 0;
+  let error = '';
+  for (const sheet of blogs) {
+    const result = fillSheet_(sheet, keys, today, related);
+    done += result.done;
+    error = result.error;
+    if (error) break;
+  }
+  if (related.length) writeRelated_(book, related);
+  if (error) {
+    ui.alert(error + (done ? '\n그 전까지 ' + done + '개는 채웠습니다.' : ''));
+  } else {
+    ui.alert(done + '개 글감의 검색량을 채웠습니다.' + (related.length ? ' 연관 검색어는 [' + RELATED_TAB + '] 탭에 있습니다.' : ''));
+  }
+}
+
+/** 블로그 탭 하나를 채운다. 연관 검색어는 related 에 더한다. */
+function fillSheet_(sheet, keys, today, related) {
+  let head = headers_(sheet);
   if (!head[VOLUME]) {
     sheet.insertColumnAfter(head['형식']);
     sheet.getRange(3, head['형식'] + 1, sheet.getMaxRows() - 2, 1).clearDataValidations().setNumberFormat('#,##0');
     sheet.getRange(2, head['형식'] + 1).setValue(VOLUME);
     head = headers_(sheet);
   }
-  const today = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
   const rows = sheet.getDataRange().getValues();
-  const related = [];
   let done = 0;
   for (let i = 2; i < rows.length; i++) {
     const keyword = String(rows[i][head['글감 (검색어)'] - 1]).trim();
     const status = rows[i][head['상태'] - 1];
     if (!keyword || (status !== '대기' && status !== '쓰기')) continue;
     const result = lookup_(keyword, keys);
-    if (result.error) {
-      ui.alert(result.error + (done ? '\n그 전까지 ' + done + '개는 채웠습니다.' : ''));
-      break;
-    }
+    if (result.error) return { done, error: result.error };
     const cell = sheet.getRange(i + 1, head[VOLUME]);
     if (result.self) {
       cell.setValue(total_(result.self)).setNote('최근 30일, ' + today + ' 확인\nPC ' + result.self.monthlyPcQcCnt + ', 모바일 ' + result.self.monthlyMobileQcCnt);
@@ -78,17 +91,17 @@ function fillVolumes() {
       cell.setValue('자료 없음').setNote('네이버 키워드 도구에 없는 검색어, ' + today + ' 확인');
     }
     for (const r of result.related) {
-      related.push([rows[i][head['번호'] - 1], keyword, r.relKeyword, total_(r), r.compIdx || '', today]);
+      related.push([sheet.getName(), rows[i][head['번호'] - 1], keyword, r.relKeyword, total_(r), r.compIdx || '', today]);
     }
     done++;
     Utilities.sleep(300);
   }
-  if (related.length) writeRelated_(book, related);
-  if (done) ui.alert(done + '개 글감의 검색량을 채웠습니다. 연관 검색어는 [' + RELATED_TAB + '] 탭에 있습니다.');
+  return { done, error: '' };
 }
 
 function headers_(sheet) {
   const map = {};
+  if (sheet.getLastColumn() < 1) return map; // 빈 탭
   sheet.getRange(2, 1, 1, sheet.getLastColumn()).getValues()[0].forEach((name, i) => { if (name) map[String(name).trim()] = i + 1; });
   return map;
 }
@@ -127,9 +140,9 @@ function total_(r) {
 function writeRelated_(book, rows) {
   const sheet = book.getSheetByName(RELATED_TAB) || book.insertSheet(RELATED_TAB, book.getNumSheets());
   sheet.clearContents();
-  const table = [['글감 번호', '글감', '연관 검색어', '월 검색량', '광고 경쟁도', '확인일']].concat(rows);
-  sheet.getRange(1, 1, table.length, 6).setValues(table);
-  sheet.getRange(1, 1, 1, 6).setFontWeight('bold').setBackground('#D9E7F7');
-  sheet.getRange(2, 4, rows.length, 1).setNumberFormat('#,##0');
+  const table = [['블로그', '글감 번호', '글감', '연관 검색어', '월 검색량', '광고 경쟁도', '확인일']].concat(rows);
+  sheet.getRange(1, 1, table.length, 7).setValues(table);
+  sheet.getRange(1, 1, 1, 7).setFontWeight('bold').setBackground('#D9E7F7');
+  sheet.getRange(2, 5, rows.length, 1).setNumberFormat('#,##0');
   sheet.setFrozenRows(1);
 }
