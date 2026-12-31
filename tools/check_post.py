@@ -136,6 +136,14 @@ def finish(d: Path, final: Path) -> Path:
     return final.replace(target)
 
 
+def is_paid(memo):
+    """메모의 답(콜론 뒤)만 보고 제휴·협찬 글인지 정한다. 비워 둔 항목은 답이 아니다."""
+    for label, answer in re.findall(r"^[-★\s\d.)]*(구매 방식|산 방법|돈 낸 방법|쇼핑커넥트 링크)[^\n:]*:[ \t]*(\S.*)$", memo, re.M):
+        if label == "쇼핑커넥트 링크" or re.search(r"제휴|협찬|초대", answer):
+            return True
+    return False
+
+
 def main() -> int:
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding="utf-8", errors="replace")
@@ -152,8 +160,7 @@ def main() -> int:
     blog, memo = d / "00-blog.md", d / "00-memo.md"
     m = re.search(r"^형식: *([^\s(]+)", read(blog), re.M) if blog.exists() else None
     kind = m[1] if m else ""
-    m = re.search(r"^(?:\d\.\s*)?구매 방식[^\n]*?:\s*(.+)$", read(memo), re.M) if memo.exists() else None
-    paid = bool(m and re.search(r"제휴|협찬", m[1]))
+    paid = memo.exists() and is_paid(read(memo))
     bad = check_draft(body, a.keyword, kind, paid)
     final = find_final(d)
     if final:
