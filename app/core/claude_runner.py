@@ -19,6 +19,10 @@ from .paths import PROJECT_ROOT
 from .stream_parser import StreamParser
 
 MAX_STDERR = 20_000
+# .claude/settings.json 의 허용 범위 중 앱에 필요한 것. 이 폴더에서 claude 를 직접 켜 본 적이 없으면(신뢰 확인 전)
+# 프로젝트 설정의 허용 규칙이 무시되어 초안을 저장하지 못하므로, 실행할 때 직접 넘긴다.
+ALLOWED_TOOLS = ("WebSearch", "WebFetch", "Read(./**)", "Edit(./output/**)",
+                 "Bash(python tools/fetch_source.py:*)", "Bash(python tools/check_post.py:*)")
 
 
 @dataclass
@@ -27,7 +31,6 @@ class RunRequest:
     session_id: str = ""            # 이어서 대화할 Claude 세션 ID (없으면 새 세션)
     model: str = ""                 # 메인 대화 모델 (빈 값이면 Claude 기본값)
     add_dirs: list[str] = field(default_factory=list)   # 프로젝트 밖 첨부 파일 폴더 (읽기 허용)
-    append_system_prompt: str = ""
 
 
 @dataclass
@@ -39,21 +42,18 @@ class RunResult:
     error: str = ""
     stopped: bool = False
     duration_ms: int = 0
-    stages: dict = field(default_factory=dict)  # agent → {"model": ..., "error": bool}
 
 
 def build_args(command: ClaudeCommand, req: RunRequest) -> list[str]:
     args = [*command.prefix_args, "-p",
             "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-            "--permission-mode", "default"]
+            "--permission-mode", "default", "--allowedTools", ",".join(ALLOWED_TOOLS)]
     if req.model:
         args += ["--model", req.model]
     if req.session_id:
         args += ["--resume", req.session_id]
     for d in req.add_dirs:
         args += ["--add-dir", d]
-    if req.append_system_prompt:
-        args += ["--append-system-prompt", req.append_system_prompt]
     return args
 
 
@@ -161,10 +161,8 @@ class ClaudeRunner(QObject):
                 self.activity.emit(d["text"])
                 self._emit_file(d["name"], d["input"])
             elif ev.kind == "subagent_start":
-                self._result.stages.setdefault(d["agent"], {})
                 self.subagent_started.emit(d["agent"], d["description"])
             elif ev.kind == "subagent_model":
-                self._result.stages.setdefault(d["agent"], {})["model"] = d["model"]
                 self.subagent_model.emit(d["agent"], d["model"])
             elif ev.kind == "subagent_tool":
                 self.subagent_activity.emit(d["agent"], d["text"])
@@ -172,7 +170,6 @@ class ClaudeRunner(QObject):
             elif ev.kind == "subagent_progress":
                 self.subagent_progress.emit(d["agent"], d["tool_uses"], d["summary"] or d["last_tool"])
             elif ev.kind == "subagent_done":
-                self._result.stages.setdefault(d["agent"], {})["error"] = d["is_error"]
                 self.subagent_finished.emit(d["agent"], d["is_error"])
             elif ev.kind == "result":
                 self._result.session_id = d["session_id"] or self._result.session_id

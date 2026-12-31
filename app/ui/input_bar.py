@@ -1,15 +1,14 @@
-"""입력창: 텍스트 입력, 파일 첨부(버튼·드래그 앤 드롭), 프리셋 선택, 전송·중지."""
+"""입력창: 텍스트 입력, 파일 첨부(버튼·드래그 앤 드롭), 전송·중지."""
 from __future__ import annotations
 
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QKeyEvent
-from PyQt6.QtWidgets import (QComboBox, QFileDialog, QFrame, QHBoxLayout, QListWidget, QListWidgetItem,
+from PyQt6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QListWidget, QListWidgetItem,
                              QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
 from core.attachments import FILE_DIALOG_FILTER, is_supported
-from core.presets import Preset
 
 
 class _PromptEdit(QPlainTextEdit):
@@ -31,14 +30,13 @@ class _PromptEdit(QPlainTextEdit):
 
 
 class InputBar(QWidget):
-    send_requested = pyqtSignal(str, list, object)   # text, 첨부 경로 목록, Preset | None
+    send_requested = pyqtSignal(str, list)   # text, 첨부 경로 목록
     stop_requested = pyqtSignal()
     rejected_files = pyqtSignal(list)                # 지원하지 않는 파일 이름
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAcceptDrops(True)
-        self._presets: list[Preset] = []
 
         self.attach_list = QListWidget()
         self.attach_list.setObjectName("plain")
@@ -58,9 +56,6 @@ class InputBar(QWidget):
         self.attach_btn.setObjectName("ghost")
         self.attach_btn.setToolTip("txt · md · csv · pdf · docx · png · jpg (끌어다 놓아도 됩니다)")
         self.attach_btn.clicked.connect(self._pick_files)
-        self.preset_combo = QComboBox()
-        self.preset_combo.setMinimumWidth(160)
-        self.preset_combo.setToolTip("선택하면 입력 내용이 프리셋 문장에 끼워져 전송됩니다")
         self.send_btn = QPushButton("보내기  ↵")
         self.send_btn.setObjectName("primary")
         self.send_btn.clicked.connect(self._submit)
@@ -72,7 +67,6 @@ class InputBar(QWidget):
         row = QHBoxLayout()
         row.setSpacing(6)
         row.addWidget(self.attach_btn)
-        row.addWidget(self.preset_combo)
         row.addStretch()
         row.addWidget(self.stop_btn)
         row.addWidget(self.send_btn)
@@ -92,13 +86,6 @@ class InputBar(QWidget):
     # ---- 외부에서 쓰는 메서드 -------------------------------------
     def set_placeholder(self, text: str) -> None:
         self.edit.setPlaceholderText(text)
-
-    def set_presets(self, presets: list[Preset]) -> None:
-        self._presets = presets
-        self.preset_combo.clear()
-        self.preset_combo.addItem("빠른 요청: 없음")
-        for p in presets:
-            self.preset_combo.addItem(p.name)
 
     def set_running(self, running: bool) -> None:
         self.send_btn.setEnabled(not running)
@@ -125,7 +112,6 @@ class InputBar(QWidget):
         self.edit.clear()
         self.attach_list.clear()
         self.attach_list.hide()
-        self.preset_combo.setCurrentIndex(0)
 
     # ---- 내부 -----------------------------------------------------
     def _attachments(self) -> list[str]:
@@ -138,9 +124,7 @@ class InputBar(QWidget):
         files = self._attachments()
         if not text and not files:
             return
-        idx = self.preset_combo.currentIndex()
-        preset = self._presets[idx - 1] if idx > 0 else None
-        self.send_requested.emit(text, files, preset)
+        self.send_requested.emit(text, files)
 
     def _pick_files(self) -> None:
         files, _ = QFileDialog.getOpenFileNames(self, "첨부 파일 선택", "", FILE_DIALOG_FILTER)

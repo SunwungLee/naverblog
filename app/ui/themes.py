@@ -1,9 +1,9 @@
 """디자인 체계: 색·글꼴·컴포넌트 스타일을 한곳에서 정한다.
 
-두 모드(조사·글쓰기)와 대화 상자가 모두 같은 objectName·속성을 써서 결을 맞춘다.
+두 화면(글감·글쓰기)과 대화 상자가 모두 같은 objectName·속성을 써서 결을 맞춘다.
 - 표면: QFrame#card (흰 카드), QFrame#banner[tone=…] (안내 띠), QFrame#appHeader
 - 글자: QLabel#h1 · #h2 · #h3 · #muted · #caption · #warn · #error, QLabel#badge[tone=green|amber|red|blue|gray]
-- 버튼: 기본(보조) · #primary · #danger · #ghost · #segment(세그먼트 안) · #choice(큰 선택 버튼)
+- 버튼: 기본(보조) · #primary · #danger · #ghost · #segment(세그먼트 안)
 """
 from __future__ import annotations
 
@@ -110,7 +110,6 @@ def _qss(c: dict) -> str:
     QFrame#card {{ background: {c['base']}; border: 1px solid {c['border']}; border-radius: 12px; }}
     QFrame#card QTextBrowser, QFrame#card QListWidget, QFrame#card QTableWidget {{ background: {c['base']}; }}
     QFrame#divider {{ background: {c['border']}; max-height: 1px; min-height: 1px; border: none; }}
-    QFrame#stepper {{ background: {c['base']}; border: 1px solid {c['border']}; border-radius: 12px; }}
     {banner}
 
     /* ---- 글자 ---- */
@@ -125,17 +124,6 @@ def _qss(c: dict) -> str:
     QLabel#emptyIcon {{ font-size: 34px; }}
     QLabel#badge {{ border-radius: 9px; padding: 2px 8px; font-size: 11px; font-weight: 600; }}
     {badge}
-    QLabel#stepDot {{ min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; border-radius: 13px;
-                      font-weight: 700; background: {c['gray_bg']}; color: {c['muted']}; }}
-    QLabel#stepDot[state="run"] {{ background: {ACCENT}; color: white; }}
-    QLabel#stepDot[state="done"] {{ background: {c['accent_soft']}; color: {c['accent_text']}; }}
-    QLabel#stepDot[state="error"] {{ background: {c['red_bg']}; color: {c['red_fg']}; }}
-    QLabel#stepDot[state="stop"] {{ background: {c['warn_bg']}; color: {c['warn_fg']}; }}
-    QLabel#stepName {{ font-weight: 600; }}
-    QLabel#stepName[state="wait"] {{ color: {c['muted']}; font-weight: 500; }}
-    QLabel#stepName[mismatch="true"] {{ color: {c['red_fg']}; }}
-    QFrame#stepLine {{ background: {c['border']}; min-height: 2px; max-height: 2px; border: none; }}
-    QFrame#stepLine[state="done"] {{ background: {ACCENT}; }}
 
     /* ---- 버튼 ---- */
     QPushButton, QToolButton#tool {{ background: {c['base']}; color: {c['text']}; border: 1px solid {c['border']};
@@ -153,10 +141,6 @@ def _qss(c: dict) -> str:
     QPushButton#ghost:hover, QToolButton#ghost:hover {{ background: {c['hover']}; color: {c['text']}; }}
     QPushButton#ghost:disabled {{ color: {c['border']}; background: transparent; }}
     QToolButton#tool::menu-indicator, QToolButton#ghost::menu-indicator {{ image: none; width: 0; }}
-    QPushButton#choice {{ text-align: left; padding: 14px 16px; border-radius: 12px; font-size: 13px; }}
-    QPushButton#choice[primary="true"] {{ background: {ACCENT}; color: white; border: none; }}
-    QPushButton#choice[primary="true"]:hover {{ background: #0e8f70; }}
-    QPushButton#choice:disabled {{ background: {c['alt']}; color: {c['muted']}; border: 1px solid {c['border']}; }}
 
     QFrame#segmented {{ background: {c['alt']}; border: 1px solid {c['border']}; border-radius: 10px; }}
     QPushButton#segment {{ background: transparent; border: none; border-radius: 7px; padding: 6px 14px;
@@ -198,9 +182,6 @@ def _qss(c: dict) -> str:
     QSplitter::handle {{ background: transparent; }}
     QSplitter::handle:horizontal {{ width: 10px; }}
     QSplitter::handle:vertical {{ height: 10px; }}
-    QProgressBar {{ background: {c['alt']}; border: none; border-radius: 4px; text-align: center;
-                   color: {c['muted']}; font-size: 11px; }}
-    QProgressBar::chunk {{ background: {ACCENT}; border-radius: 4px; }}
     QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
     QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
     QScrollBar::handle {{ background: {c['border']}; border-radius: 4px; min-height: 24px; min-width: 24px; }}

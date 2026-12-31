@@ -18,7 +18,7 @@ Thumbs.db
 desktop.ini
 .DS_Store
 
-# 결과물 (글·조사 자료·조사 엑셀)
+# 결과물 (글. research/ 는 예전 앱의 조사 자료)
 output/*
 !output/.gitkeep
 research/
