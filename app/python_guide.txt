@@ -1,0 +1,7 @@
+
+[문제] 파이썬 3.10 이상을 찾지 못했습니다.
+
+  1. https://www.python.org/downloads/ 에서 파이썬을 내려받습니다.
+  2. 설치 첫 화면에서 "Add python.exe to PATH" 를 꼭 체크하고 설치합니다.
+  3. run_app.bat 을 다시 더블클릭합니다.
+

@@ -15,12 +15,8 @@
 ## 설치 (처음 한 번)
 
 1. Claude Code: `npm install -g @anthropic-ai/claude-code` (로그인은 앱이 안내합니다)
-2. Python 가상환경
-   ```powershell
-   cd app
-   python -m venv .venv
-   .venv\Scripts\python -m pip install -r requirements.txt
-   ```
+2. [파이썬](https://www.python.org/downloads/) 3.10 이상 — 설치 첫 화면에서 **Add python.exe to PATH** 를 체크합니다.
+   나머지는 `run_app.bat` 을 처음 켤 때 자동으로 설치됩니다. (몇 분, 인터넷 필요)
 3. 아래 **구글 시트 연결**
 
 ### 구글 시트 연결 (처음 한 번)
@@ -40,7 +36,9 @@
 
 ## 실행
 
-프로젝트 폴더의 **`run_app.bat`** 을 더블클릭합니다. 배포용 exe 는 `.venv\Scripts\python -m pip install pyinstaller` 뒤 `.venv\Scripts\python build_exe.py` 로 만들고, 프로젝트 폴더 안에 둡니다.
+프로젝트 폴더의 **`run_app.bat`** 을 더블클릭합니다. 필요한 프로그램이 바뀐 때만 다시 설치하고 바로 켭니다. 앱을 쓰는 동안 검은 창은 닫지 마세요.
+
+배포용 exe 는 `.venv\Scripts\python -m pip install pyinstaller` 뒤 `.venv\Scripts\python build_exe.py` 로 만들고, 프로젝트 폴더 안에 둡니다.
 
 ## 사용법
 
@@ -74,6 +72,7 @@
 
 ```
 app/
+├── launch.py               run_app.bat 이 부르는 설치·실행 도우미
 ├── main.py                 로그인 화면 → 메인 창
 ├── core/
 │   ├── sheet.py            구글 시트 연결 (앱스 스크립트 웹 앱 호출, 백그라운드 실행)
@@ -96,6 +95,7 @@ app/
 
 | 증상 | 확인 |
 |---|---|
+| `run_app.bat` 에 [문제] 가 나옴 | 안내대로 하고 다시 실행. 계속되면 앱을 닫고 `app/.venv` 폴더를 지운 뒤 다시 실행 |
 | 연결 키가 맞지 않습니다 | 시트 메뉴에서 키를 다시 만들어 설정에 붙여 넣기 |
 | 구글이 예상과 다른 화면을 돌려줬습니다 | 웹 앱 배포의 실행 사용자 "나", 액세스 "모든 사용자". 코드를 고쳤으면 새 버전으로 배포 |
 | N번 글감이 시트에서 바뀌었습니다 | 시트에서 키워드를 고친 경우. `F5` 뒤 다시 |

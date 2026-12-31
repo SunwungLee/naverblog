@@ -1,0 +1,2 @@
+# Windows 배치 파일은 CRLF 여야 안전하다
+*.bat text eol=crlf
