@@ -149,7 +149,7 @@ def main() -> int:
         return 1
     body = draft_body(read(d / "04-draft.md"))
     blog, memo = d / "00-blog.md", d / "00-memo.md"
-    review = blog.exists() and "형식: 리뷰형" in read(blog)
+    review = blog.exists() and re.search(r"형식: (리뷰형|체험형)", read(blog)) is not None
     m = re.search(r"^(?:\d\.\s*)?구매 방식[^\n]*?:\s*(.+)$", read(memo), re.M) if memo.exists() else None
     paid = bool(m and re.search(r"제휴|협찬", m[1]))
     bad = check_draft(body, a.keyword, review, paid)
