@@ -30,9 +30,10 @@ def squash(s: str) -> str:
     return re.sub(r"[\s·■#*|\-]|\[\d+\]", "", re.sub(r"<[^>]+>", "", s))
 
 
-def check_draft(body: str, keyword: str, review: bool, paid: bool) -> list[str]:
+def check_draft(body: str, keyword: str, kind: str, paid: bool) -> list[str]:
     bad = []
-    low, high = (1200, 2500) if review else (1500, 3000)
+    low, high = {"리뷰형": (1200, 2500), "체험형": (1200, 2500), "정보형": (1500, 2500)}.get(kind, (1500, 3000))
+    h_low, h_high = (3, 4) if kind == "정보형" else (4, 6)
     plain = re.sub(r"\[\d+\]", "", body)
     heads = re.findall(r"^■\s*(.+)$", body, re.M)
     tables = len(re.findall(r"^\|[\s:|-]+\|\s*$", body, re.M))
@@ -63,8 +64,8 @@ def check_draft(body: str, keyword: str, review: bool, paid: bool) -> list[str]:
             bad.append("❌ 고지 문구가 애매함 (\"받을 수 있\" → \"받습니다\")")
         if links > 2:
             bad.append(f"⚠️ 제휴 링크 자리 {links}개 (2개까지)")
-    if not 4 <= len(heads) <= 6:
-        bad.append(f"⚠️ 소제목 {len(heads)}개")
+    if not h_low <= len(heads) <= h_high:
+        bad.append(f"⚠️ 소제목 {len(heads)}개 (기준 {h_low}~{h_high})")
     for w in STIFF:
         if (c := plain.count(w)):
             bad.append(f"⚠️ 딱딱한 표현 \"{w.strip()}\" {c}회")
@@ -149,10 +150,11 @@ def main() -> int:
         return 1
     body = draft_body(read(d / "04-draft.md"))
     blog, memo = d / "00-blog.md", d / "00-memo.md"
-    review = blog.exists() and re.search(r"형식: (리뷰형|체험형)", read(blog)) is not None
+    m = re.search(r"^형식: *([^\s(]+)", read(blog), re.M) if blog.exists() else None
+    kind = m[1] if m else ""
     m = re.search(r"^(?:\d\.\s*)?구매 방식[^\n]*?:\s*(.+)$", read(memo), re.M) if memo.exists() else None
     paid = bool(m and re.search(r"제휴|협찬", m[1]))
-    bad = check_draft(body, a.keyword, review, paid)
+    bad = check_draft(body, a.keyword, kind, paid)
     final = find_final(d)
     if final:
         f = check_final(read(final), body)
