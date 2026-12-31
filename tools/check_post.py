@@ -90,6 +90,11 @@ def check_final(final: str, body: str) -> list[str]:
         bad.append(f"❌ 쓰지 않는 태그·기호: {m[0]}")
     if extra := set(re.findall(r'style="([^"]*)"', c)) - set(re.findall(r'style="([^"]*)"', t)):
         bad.append(f"❌ 템플릿에 없는 style: {extra}")
+    if m := re.search(r">\s*(#[^\s<#]+\s+#[^<]*)<", c):
+        bad.append(f"❌ 본문에 태그 줄이 있음: {m[1][:30]}")
+    tags = re.search(r'id="tags">([^<]*)<', final)
+    if tags and (m := re.search(r"#\w*[^\w\s#]\S*", tags[1])):
+        bad.append(f"⚠️ 태그에 기호가 있음: {m[0]}")
     whole = squash(c)
     for line in body.split("\n")[1:]:
         if re.match(r"^\|[\s:|-]+\|\s*$", line):

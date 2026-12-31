@@ -5,27 +5,33 @@
   python tools/fetch_source.py <주소> --find 단어 [단어…]  그 단어 주변만
   python tools/fetch_source.py --law 아동수당법            법령 연혁·개정이유 (국가법령정보센터)
 
-- 정부 사이트(.go.kr, korea.kr)와 아래 EXTRA_HOSTS 만 연다. 읽기만 하고 아무것도 보내거나 저장하지 않는다.
+- 정부 사이트(.go.kr, korea.kr)와 아래 EXTRA_HOSTS 만 연다. 읽기만 하고 아무것도 보내지 않는다.
+- 한 번 받은 자료는 임시 폴더에 하루 동안 두고 다시 쓴다. (같은 자료를 여러 번 받다가 끊기지 않게)
 - HTML, PDF, HWPX 를 텍스트로 바꾼다. (PDF 는 pdftotext 또는 pypdf 필요)
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import io
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from pathlib import Path
 
 EXTRA_HOSTS = ("www.pediatrics.or.kr",)  # 정부가 아니지만 공식으로 인정하는 학회 등
 MAX_BYTES = 20_000_000
 MAX_CHARS = 9_000
+CACHE = Path(tempfile.gettempdir()) / "naverblog-sources"
+CACHE_SECONDS = 86_400
 DEADLINE = 45  # 주소 하나에 쓰는 최대 시간(초). 연결이 계속 끊겨도 여기서 멈춘다
 LAW = "https://www.law.go.kr"
 
@@ -47,13 +53,19 @@ def get(url: str, tries: int = 5) -> bytes:
     url = urllib.parse.quote(url, safe=":/?&=%#+,;@()")
     if not allowed(url):
         raise SystemExit(f"❌ 공식 사이트가 아니라 열지 않습니다: {url}")
+    saved = CACHE / hashlib.sha256(url.encode()).hexdigest()
+    if saved.exists() and time.time() - saved.stat().st_mtime < CACHE_SECONDS:
+        return saved.read_bytes()
     opener = urllib.request.build_opener(_Redirect)
     err, end = None, time.monotonic() + DEADLINE
     for i in range(tries):  # 정부 사이트는 연결이 자주 끊겨 다시 시도한다
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "ko"})
             with opener.open(req, timeout=max(3, min(15, end - time.monotonic()))) as r:
-                return r.read(MAX_BYTES)
+                raw = r.read(MAX_BYTES)
+            CACHE.mkdir(parents=True, exist_ok=True)
+            saved.write_bytes(raw)
+            return raw
         except (urllib.error.URLError, OSError) as e:
             err = e
             if time.monotonic() + 1 + 2 * i > end - 3:
