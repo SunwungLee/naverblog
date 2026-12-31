@@ -169,26 +169,34 @@ def main() -> int:
             mark_stale(final, a.stale)
         print(f"경고를 달았습니다: {final}" if final else "최종본이 없어 경고를 달지 않았습니다.")
         return 0
+    bad, final = check(d, a.keyword, a.finish)
+    print("\n## 고칠 것\n" + ("\n".join(f"- {b}" for b in bad) if bad else "- 없음"))
+    failed = any(b.startswith("❌") for b in bad)
+    if a.finish and final and not failed:
+        print(f"\n최종본 파일: {final}")
+    elif a.finish:
+        print("\n최종본을 완성하지 않았습니다. (초안의 ❌ 를 고치고 다시 실행하세요)")
+    return 1 if failed else 0
+
+
+def check(d: Path, keyword: str = "", do_finish: bool = False) -> tuple[list[str], Path | None]:
+    """초안을 점검한다. do_finish 이고 ❌ 가 없으면 최종본까지 만든다. (앱도 이 함수를 쓴다)"""
     body = draft_body(read(d / "04-draft.md"))
     blog, memo = d / "00-blog.md", d / "00-memo.md"
     m = re.search(r"^형식: *([^\s(]+)", read(blog), re.M) if blog.exists() else None
     kind = m[1] if m else ""
     paid = memo.exists() and is_paid(read(memo))
-    bad = check_draft(body, a.keyword, kind, paid)
-    if a.finish and not any(b.startswith("❌") for b in bad):
+    bad = check_draft(body, keyword, kind, paid)
+    if do_finish and not any(b.startswith("❌") for b in bad):
         build(d)
     final = find_final(d)
     if final:
         f = check_final(read(final), body)
         print("- 최종본: " + ("템플릿·초안과 일치" if not f else f"문제 {len(f)}개"))
         bad += f
-    print("\n## 고칠 것\n" + ("\n".join(f"- {b}" for b in bad) if bad else "- 없음"))
-    failed = any(b.startswith("❌") for b in bad)
-    if a.finish and final and not failed:
-        print(f"\n최종본 파일: {finish(d, final)}")
-    elif a.finish:
-        print("\n최종본을 완성하지 않았습니다. (초안의 ❌ 를 고치고 다시 실행하세요)")
-    return 1 if failed else 0
+    if do_finish and final and not any(b.startswith("❌") for b in bad):
+        final = finish(d, final)
+    return bad, final
 
 
 if __name__ == "__main__":

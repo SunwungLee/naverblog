@@ -13,9 +13,6 @@ from pathlib import Path
 
 from .paths import CONVERSATIONS_DIR
 
-MODE_CHAT = "chat"
-MODE_BLOG = "blog"
-
 
 def now_iso() -> str:
     return datetime.now().isoformat(timespec="seconds")
@@ -34,12 +31,11 @@ class Message:
 class Conversation:
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     title: str = "새 대화"
-    mode: str = MODE_CHAT
     created_at: str = field(default_factory=now_iso)
     updated_at: str = field(default_factory=now_iso)
     session_id: str = ""
-    # 글쓰기 모드에서 조사 자료로 시작한 글: {"blog", "id", "folder"} — 끝날 때 조사 엑셀의 글 상태를 갱신한다
-    research_ref: dict = field(default_factory=dict)
+    # 어느 글감의 대화인지: {"kind": "title"|"write", "blog", "no", "folder"}. 저장 전 새 글감은 no 가 빈 값
+    ref: dict = field(default_factory=dict)
     messages: list[Message] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -66,12 +62,6 @@ class ConversationStore:
         tmp.write_text(json.dumps(conv.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(self._path(conv.id))  # 저장 중 종료돼도 기존 파일이 깨지지 않게
 
-    def load(self, conv_id: str) -> Conversation:
-        return Conversation.from_dict(json.loads(self._path(conv_id).read_text(encoding="utf-8")))
-
-    def delete(self, conv_id: str) -> None:
-        self._path(conv_id).unlink(missing_ok=True)
-
     def list(self) -> list[Conversation]:
         """최근 수정 순. 깨진 파일은 건너뛴다."""
         items = []
@@ -81,14 +71,3 @@ class ConversationStore:
             except (OSError, ValueError, TypeError):
                 continue
         return sorted(items, key=lambda c: c.updated_at, reverse=True)
-
-    @staticmethod
-    def export(conv: Conversation, path: str | Path) -> None:
-        Path(path).write_text(json.dumps(conv.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
-
-    def import_file(self, path: str | Path) -> Conversation:
-        conv = Conversation.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
-        if self._path(conv.id).exists():
-            conv.id = uuid.uuid4().hex[:12]
-        self.save(conv)
-        return conv

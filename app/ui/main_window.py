@@ -1,831 +1,431 @@
-"""메인 창: 공통 헤더 + 두 모드 화면.
-
-- 공통 헤더: 모드 전환 · 블로그 · 조사 엑셀 · 지침 파일. 두 모드가 같은 블로그·엑셀을 쓴다.
-- 🔎 조사·키워드 모드 (ResearchPage): 주제 여러 개를 조사만 해서 조사 엑셀(블로그별 시트)에 쌓는다.
-- ✍️ 제목·글쓰기 모드 (WritingPage): 글감(조사 자료·대화) · 글 작업 공간 · 글 파일. 조사 엑셀의 자료로 제목부터 쓴다.
-
-두 모드는 따로 실행되고, 둘을 잇는 것은 조사 저장소(엑셀)뿐이다. 모드를 바꿔도 실행 중인 작업은 계속된다.
-대화마다 ChatSession(실행기 + 단계 표시 + 채팅 화면 + 진행 패널)이 있고, 창은 지금 고른 대화만 보여 준다.
-"""
+"""메인 창: 🔑 글감·제목 / ✍️ 글쓰기 두 화면과, 시트·Claude 실행을 잇는 곳."""
 from __future__ import annotations
 
-import os
 import time
-from datetime import date
-from pathlib import Path
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QAction, QActionGroup, QKeySequence
-from PyQt6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidgetItem,
-                             QMainWindow, QMenu, QMessageBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+from PyQt6.QtCore import QTimer, QUrl
+from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
+                             QStackedWidget, QVBoxLayout, QWidget)
 
+from core import post
 from core.attachments import AttachmentError, build_prompt, extra_dirs, prepare_attachment
 from core.auth import AuthChecker, AuthStatus
-from core.blogs import blog_write_command, list_blogs
+from core.blogs import list_blogs, score_command, title_command, write_command
 from core.claude_runner import RunResult
-from core.cli_locator import ClaudeCommand, ClaudeNotFoundError, locate_claude
-from core.conversation import MODE_BLOG, MODE_CHAT, Conversation, ConversationStore
-from core.paths import BLOGS_DIR, DEFAULT_WORKBOOK, OUTPUT_DIR, PROJECT_ROOT, TYPES_DIR
-from core.presets import Preset, PresetStore, apply_preset
-from core.research_queue import Q_RUN, Q_WAIT
-from core.research_result import rel
-from core.research_runner import ResearchController
-from core.research_store import (POST_WRITING, STATUS_RERESEARCH, ExcelResearchStore, ResearchRecord,
-                                 StoreError, sheet_name)
+from core.cli_locator import ClaudeNotFoundError, locate_claude
+from core.conversation import Conversation, ConversationStore
 from core.settings import AppSettings
-from core.writing import WritingError, post_progress, prepare_post_folder, stale_reason
+from core.sheet import WRITING, SheetClient, SheetData, SheetRow, background
 
-from .login_dialog import LoginDialog
-from .preset_dialog import PresetDialog
-from .research_page import ResearchPage
+from .keywords_page import FIELDS, KeywordsPage
 from .session import ChatSession
 from .settings_dialog import SettingsDialog
 from .themes import apply_theme
-from .widgets import SegmentedControl, text
+from .widgets import SegmentedControl, button, text
 from .writing_page import WritingPage
 
-MODE_RESEARCH = "research"
-MODE_WRITING = "writing"
-PROMPTS_DIR = PROJECT_ROOT / "prompts"
-
-AUTH_CACHE_SEC = 300
-# 동시에 돌릴 수 있는 작업 수. 구독 사용량 한도에 빨리 닿지 않도록 제한한다.
-MAX_PARALLEL = 3
-CHAT_GUARD_PROMPT = (
-    "이 대화는 GUI 의 '일반 대화' 모드다. 사용자가 블로그 글 작성을 분명히 요청하지 않으면 "
-    "블로그 1~5단계 진행이나 output 폴더 작업을 시작하지 말고 질문에 바로 답한다."
-)
-BLOG_PLACEHOLDER = "고칠 점을 평소 말투로 적어 주세요 (예: 제목 더 짧게) — Enter 보내기, Shift+Enter 줄바꿈"
-CHAT_PLACEHOLDER = "무엇이든 물어보세요 (Enter 보내기, Shift+Enter 줄바꿈) — 파일은 끌어다 놓아도 됩니다"
-
-
-def display_title(title: str) -> str:
-    """예전 대화 제목의 '[블로그] ' 접두어는 목록의 📝 아이콘과 겹치므로 빼고 보여 준다."""
-    return title.removeprefix("[블로그] ")
+KEYWORDS, WRITE = "keywords", "write"
+MAX_PARALLEL = 3            # 구독 사용량 한도 보호
+AUTH_CACHE_SEC = 600
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, app: QApplication, auth: AuthStatus | None = None, settings: AppSettings | None = None):
+    def __init__(self, app: QApplication, auth: AuthStatus, settings: AppSettings):
         super().__init__()
-        self.app = app
-        self.settings = settings or AppSettings.load()
+        self.app, self.settings = app, settings
+        self.auth, self.auth_at = auth, time.monotonic()
         self.store = ConversationStore()
-        self.preset_store = PresetStore()
-        self.presets: list[Preset] = self.preset_store.load()
-        self.sessions: dict[str, ChatSession] = {}
-        self.current: ChatSession | None = None
-        self.auth: AuthStatus | None = None
-        self.auth_at = 0.0
-        self._auth_checker: AuthChecker | None = None
-        self._auth_busy = False
-        self._after_auth: list[tuple[ChatSession | None, object, object]] = []
-        self._settings_dialog: SettingsDialog | None = None
-        self.research = ResearchController(prepare=self._prepare_research_run,
-                                           slots_free=lambda: self._running_count() < MAX_PARALLEL,
-                                           store_provider=self.research_store,
-                                           model_provider=lambda: self.settings.main_model, parent=self)
-        self.research.changed.connect(self._sync_controls)
-        self.research.saved.connect(self._on_research_saved)
-        self.research.message.connect(lambda t: self.statusBar().showMessage(t, 6000))
-        self.research.attention.connect(lambda title, body: QMessageBox.warning(self, title, body))
-        self.research.all_done.connect(self._on_research_all_done)
+        self.sessions: dict[str, ChatSession] = {}         # 대화 id → 열어 본 대화
+        self.convs = self.store.list()                    # 최근 순
+        self.data = SheetData([], [], {})
+        self._load_id = 0                                 # 늦게 도착한 옛 응답을 버리는 번호
 
-        self.setWindowTitle("네이버 블로그 도우미 (Claude Code)")
+        self.setWindowTitle("네이버 블로그 도우미")
         self.resize(1440, 900)
         self.setMinimumSize(1100, 680)
-        self.setAcceptDrops(True)
-        apply_theme(app, self.settings.theme)
 
-        self._build_ui()
-        self._build_menus()
-        self._show(self._new_session(Conversation()), focus=False)
-        self._set_workbook_labels()
-        self.set_mode(self.settings.last_mode if self.settings.last_mode in (MODE_RESEARCH, MODE_WRITING)
-                      else MODE_RESEARCH)
-        if auth and auth.ok:  # 시작 화면에서 이미 확인함
-            self._on_auth_checked(auth)
+        self.keywords, self.writing = KeywordsPage(), WritingPage()
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.keywords)
+        self.stack.addWidget(self.writing)
+        root = QWidget()
+        lay = QVBoxLayout(root)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(self._header())
+        lay.addWidget(self.stack, 1)
+        self.setCentralWidget(root)
+        self.running = QLabel()
+        self.statusBar().addPermanentWidget(self.running)
+        self.statusBar().addPermanentWidget(QLabel("✅ " + auth.message.splitlines()[0]))
+
+        k, w = self.keywords, self.writing
+        k.save_requested.connect(self._save_row)
+        k.titles_requested.connect(self._ask_titles)
+        k.write_requested.connect(self._go_write)
+        k.row_opened.connect(lambda r: k.show_session(self._session_for("title", r)))
+        k.pane.send.connect(self._send)
+        w.row_opened.connect(lambda r: w.show_session(self._session_for("write", r)))
+        w.start_requested.connect(self._start_writing)
+        w.pane.send.connect(self._send)
+        w.quick_send.connect(lambda s, t: self._send(s, t, []))
+        w.score_requested.connect(self._score)
+        w.save_requested.connect(self._publish)
+        w.link_requested.connect(lambda url: QDesktopServices.openUrl(QUrl(url)))
+        QTimer.singleShot(0, self._first_load)
+
+    @property
+    def blog(self) -> str:
+        return self.blogs.currentText()
+
+    @property
+    def client(self) -> SheetClient:
+        return SheetClient(self.settings.sheet_url, self.settings.sheet_key)
+
+    def _header(self) -> QFrame:
+        self.mode = SegmentedControl([("🔑  글감·제목", KEYWORDS), ("✍️  글쓰기", WRITE)])
+        self.mode.changed.connect(self._set_mode)
+        self.mode.button(KEYWORDS).setShortcut("Ctrl+1")
+        self.mode.button(WRITE).setShortcut("Ctrl+2")
+        self.blogs = QComboBox()
+        self.blogs.addItems(list_blogs())
+        if self.settings.last_blog:
+            self.blogs.setCurrentText(self.settings.last_blog)
+        self._blog_index = self.blogs.currentIndex()
+        self.blogs.activated.connect(self._on_blog)
+        self.reload_btn = button("🔄 시트 새로고침", slot=self.reload)
+        self.reload_btn.setShortcut("F5")
+        head = QFrame()
+        head.setObjectName("appHeader")
+        lay = QHBoxLayout(head)
+        lay.setContentsMargins(16, 10, 16, 10)
+        lay.setSpacing(10)
+        lay.addWidget(text("네이버 블로그 도우미", "appTitle"))
+        lay.addWidget(self.mode)
+        lay.addStretch()
+        lay.addWidget(text("블로그", "muted"))
+        lay.addWidget(self.blogs)
+        lay.addWidget(self.reload_btn)
+        lay.addWidget(button("⚙ 설정", slot=self._settings))
+        return head
+
+    def _set_mode(self, mode: str) -> None:
+        self.mode.set_current(mode)
+        self.stack.setCurrentWidget(self.keywords if mode == KEYWORDS else self.writing)
+
+    def _say(self, message: str) -> None:
+        self.statusBar().showMessage(message, 8000)
+
+    # ================================================================ 시트
+    def _first_load(self) -> None:
+        if self.client.ready:
+            self.reload()
         else:
-            self.check_auth()
+            QMessageBox.information(self, "구글 시트 연결", "처음 한 번 구글 시트를 연결해야 합니다.\n"
+                                    "app/README.md 의 '구글 시트 연결' 을 보고 주소와 키를 넣어 주세요.")
+            self._settings()
 
-    # ================================================================ 조사 저장소·블로그
-    def workbook_path(self) -> Path:
-        return Path(self.settings.research_workbook) if self.settings.research_workbook else DEFAULT_WORKBOOK
+    def reload(self) -> None:
+        self._load_id += 1
+        mine, blog, client = self._load_id, self.blog, self.client
+        self.reload_btn.setEnabled(False)
+        self._say("시트를 읽는 중…")
 
-    def research_store(self, location: str = "") -> ExcelResearchStore:
-        """location 이 없으면 지금 고른 엑셀. 지금은 로컬 엑셀만 있고, Google Sheets 를 붙이면 location 형식으로 나눠 돌려주면 된다."""
-        return ExcelResearchStore(location or self.workbook_path())
+        def done(data: SheetData) -> None:
+            if mine != self._load_id:
+                return
+            self.reload_btn.setEnabled(True)
+            self._set_data(data)
+            self._say(f"시트에서 글감 {len(data.rows)}개를 읽었습니다.")
 
-    def current_blog(self) -> str:
-        return self.blog_combo.currentData() or ""
+        def failed(error: str) -> None:
+            if mine == self._load_id:
+                self.reload_btn.setEnabled(True)
+                self._say("시트를 읽지 못했습니다.")
+                QMessageBox.warning(self, "시트를 읽지 못했습니다", error)
+        background(lambda: client.list(blog), done, failed)
 
-    def _set_workbook_labels(self) -> None:
-        path = self.workbook_path()
-        self.book_btn.setText(f"📗  {path.name}  ▾")
-        self.book_btn.setToolTip(f"조사 엑셀 · '{sheet_name(self.current_blog())}' 시트\n{path}\n"
-                                 "두 모드가 같은 파일을 씁니다.")
-        self.research_page.set_workbook(str(path))
-        self.writing.library.refresh_records()
+    def _set_data(self, data: SheetData) -> None:
+        self.data = data
+        self.keywords.set_data(data)
+        self.writing.set_data(data)
 
-    def pick_workbook(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(
-            self, "조사 엑셀 파일 (없으면 새로 만듭니다)", str(self.workbook_path()), "Excel (*.xlsx)",
-            options=QFileDialog.Option.DontConfirmOverwrite)
-        if not path:
+    def _patch(self, blog: str, row: SheetRow) -> None:
+        """시트에 저장한 줄을 화면 목록에도 반영한다. (다시 읽지 않아도 되게)"""
+        if blog != self.blog:
             return
-        if not path.lower().endswith(".xlsx"):
-            path += ".xlsx"
-        try:
-            ExcelResearchStore(path).list_sheets()
-        except StoreError as e:
-            QMessageBox.warning(self, "엑셀 파일 확인", str(e))
+        self._load_id += 1                       # 저장 전에 보낸 새로고침 응답이 덮어쓰지 않게
+        self.reload_btn.setEnabled(True)
+        rows = [row if r.no == row.no else r for r in self.data.rows]
+        if all(r.no != row.no for r in rows):
+            rows.append(row)
+        self._set_data(SheetData(rows, self.data.known, self.data.forms))
+
+    def _on_blog(self, index: int) -> None:
+        if index == self._blog_index:
             return
-        self.settings.research_workbook = "" if Path(path).resolve() == DEFAULT_WORKBOOK.resolve() else path
+        if not self.keywords.confirm_leave():
+            self.blogs.setCurrentIndex(self._blog_index)
+            return
+        self._blog_index = index
+        self.settings.last_blog = self.blog
         self.settings.save()
-        self._set_workbook_labels()
-        self.statusBar().showMessage(f"조사 엑셀: {path}", 6000)
+        self.keywords._load(SheetRow(kind="리뷰형"))
+        self.writing.row = None
+        self.writing.show_session(None)
+        self._set_data(SheetData([], [], {}))
+        self.reload()
 
-    def refresh_blogs(self, select: str = "") -> None:
-        self.blog_combo.blockSignals(True)
-        self.blog_combo.clear()
-        blogs = list_blogs()
-        for b in blogs:
-            self.blog_combo.addItem(b, b)
-        if not blogs:
-            self.blog_combo.addItem("(블로그 파일 없음)", "")
-        self.blog_combo.setCurrentIndex(max(0, self.blog_combo.findData(select)))
-        self.blog_combo.setEnabled(bool(blogs))
-        self.blog_combo.blockSignals(False)
+    def _save_row(self, before: SheetRow, row: SheetRow) -> None:
+        blog, client = self.blog, self.client
+        changed = {f: getattr(row, f) for f in FIELDS if getattr(row, f) != getattr(before, f)}
+        session = self.keywords.pane.session
 
-    def set_blog(self, blog: str) -> None:
-        idx = self.blog_combo.findData(blog)
-        if idx >= 0 and idx != self.blog_combo.currentIndex():
-            self.blog_combo.setCurrentIndex(idx)  # → _on_blog_changed
+        def work() -> str:
+            if not before.no:
+                return client.add(blog, row)
+            client.update(blog, before.no, before.keyword, **changed)
+            return before.no
 
-    def _on_blog_changed(self, *_args) -> None:
-        blog = self.current_blog()
-        if blog and blog != self.settings.last_blog:
-            self.settings.last_blog = blog
-            self.settings.save()
-        self.research_page.on_blog_changed()
-        self._set_workbook_labels()
+        def done(no: str) -> None:
+            row.no = no
+            if not before.no:
+                self._forget(blog, no)
+                if session:                      # 저장 전에 나눈 제목 대화를 이 번호에 붙인다
+                    session.conv.ref["no"] = no
+                    session.save()
+            self.keywords.saved(row)
+            self._patch(blog, row)
+            self._say(f"{no}번 글감을 시트에 저장했습니다.")
 
-    # ================================================================ UI
-    def _build_ui(self) -> None:
-        header = self._build_header()
-        self.research_page = ResearchPage(self.research, self.research_store, self.current_blog,
-                                          parallel=self.settings.research_parallel)
-        self.research_page.parallel_combo.currentIndexChanged.connect(self._remember_parallel)
-        self.research_page.go_writing.connect(self._open_record_in_writing)
+        def failed(error: str) -> None:
+            self.keywords.save_failed()
+            QMessageBox.warning(self, "저장하지 못했습니다", error)
+        background(work, done, failed)
 
-        self.writing = WritingPage(self.research_store, self.current_blog)
-        w = self.writing
-        self.sidebar = w.library.chat_list
-        self.sidebar.itemClicked.connect(self._open_conversation)
-        self.sidebar.customContextMenuRequested.connect(self._sidebar_menu)
-        w.library.new_chat_btn.clicked.connect(self.new_conversation)
-        w.library.go_research.connect(lambda: self.set_mode(MODE_RESEARCH))
-        w.start_view.start.connect(self.start_from_research)
-        w.start_view.reresearch.connect(self.request_reresearch)
-        w.start_view.go_research.connect(lambda: self.set_mode(MODE_RESEARCH))
-        w.start_view.new_chat.connect(self.new_conversation)
-        w.workspace.followup.connect(self._blog_followup)
-        self.pages = w.workspace.pages
-        self.input = w.workspace.input
-        self.input.set_presets(self.presets)
-        self.input.send_requested.connect(self._on_send)
-        self.input.stop_requested.connect(lambda: self.current and self.current.stop())
-        self.input.rejected_files.connect(lambda names: QMessageBox.warning(
-            self, "지원하지 않는 파일", "다음 파일은 첨부할 수 없습니다:\n" + "\n".join(names)
-            + "\n\n지원: txt, md, csv, pdf, docx, png, jpg"))
+    # ================================================================ 대화
+    def _find(self, kind: str, no: str) -> Conversation | None:
+        if not no:
+            return None
+        want = {"kind": kind, "blog": self.blog, "no": no}
+        return next((c for c in self.convs if all(c.ref.get(k) == v for k, v in want.items())), None)
 
-        self.mode_stack = QStackedWidget()
-        self.mode_stack.addWidget(self.research_page)
-        self.mode_stack.addWidget(self.writing)
-        central = QWidget()
-        cl = QVBoxLayout(central)
-        cl.setContentsMargins(0, 0, 0, 0)
-        cl.setSpacing(0)
-        cl.addWidget(header)
-        cl.addWidget(self.mode_stack, 1)
-        self.setCentralWidget(central)
+    def _forget(self, blog: str, no: str) -> None:
+        """시트에서 지운 번호가 새 글감에 다시 쓰일 때, 옛 대화가 붙지 않게 한다."""
+        for c in self.convs:
+            if c.ref.get("blog") == blog and c.ref.get("no") == no:
+                c.ref["no"] = f"예전 {no}"
+                self.store.save(c)
 
-        self.running_label = QLabel()
-        self.auth_label = QLabel("구독 인증 확인 전")
-        self.statusBar().addPermanentWidget(self.running_label)
-        self.statusBar().addPermanentWidget(self.auth_label)
+    def _session_for(self, kind: str, row: SheetRow | None) -> ChatSession | None:
+        conv = self._find(kind, row.no) if row else None
+        return self._open(conv) if conv else None
 
-    def _build_header(self) -> QFrame:
-        self.mode_switch = SegmentedControl([("🔎  조사·키워드", MODE_RESEARCH), ("✍️  제목·글쓰기", MODE_WRITING)])
-        self.mode_switch.changed.connect(self.set_mode)
-        self.mode_switch.button(MODE_RESEARCH).setToolTip("주제 여러 개를 조사만 해서 엑셀(블로그별 시트)에 모읍니다. (Ctrl+1)")
-        self.mode_switch.button(MODE_WRITING).setToolTip("조사 자료를 골라 제목 → 목차 → 본문 → 검토를 진행합니다. (Ctrl+2)")
-
-        self.blog_combo = QComboBox()
-        self.blog_combo.setMinimumWidth(150)
-        self.blog_combo.setToolTip("어느 블로그의 조사·글인지 (prompts/02-블로그/) = 조사 엑셀의 시트")
-        self.refresh_blogs(self.settings.last_blog)
-        self.blog_combo.currentIndexChanged.connect(self._on_blog_changed)
-
-        self.book_btn = QToolButton()
-        self.book_btn.setObjectName("tool")
-        self.book_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        bm = QMenu(self.book_btn)
-        bm.addAction("엑셀 열기", self._open_workbook)
-        bm.addAction("다른 엑셀 파일 고르기…", self.pick_workbook)
-        bm.addSeparator()
-        bm.addAction("research 폴더 열기", lambda: self._open_path(DEFAULT_WORKBOOK.parent))
-        self.book_btn.setMenu(bm)
-
-        guide = QToolButton()
-        guide.setObjectName("tool")
-        guide.setText("📐  지침  ▾")
-        guide.setToolTip("글 결과를 바꾸고 싶을 때 고치는 prompts 파일")
-        guide.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        gm = QMenu(guide)
-        gm.addAction("고른 블로그 지침", self._open_blog_file)
-        gm.addAction("글 형식 지침 폴더", lambda: self._open_path(TYPES_DIR))
-        gm.addSeparator()
-        gm.addAction("조사 지침 (04-조사지침.md)", lambda: self._open_path(PROMPTS_DIR / "04-조사지침.md"))
-        gm.addAction("글쓰기 지침 (05-글쓰기지침.md)", lambda: self._open_path(PROMPTS_DIR / "05-글쓰기지침.md"))
-        gm.addAction("공통 지침 (01-공통지침.md)", lambda: self._open_path(PROMPTS_DIR / "01-공통지침.md"))
-        gm.addSeparator()
-        gm.addAction("블로그 목록 새로고침", lambda: (self.refresh_blogs(self.current_blog()), self._on_blog_changed()))
-        guide.setMenu(gm)
-
-        header = QFrame()
-        header.setObjectName("appHeader")
-        hl = QHBoxLayout(header)
-        hl.setContentsMargins(18, 10, 18, 10)
-        hl.setSpacing(10)
-        hl.addWidget(text("블로그 도우미", "appTitle"))
-        hl.addSpacing(10)
-        hl.addWidget(self.mode_switch)
-        hl.addStretch(1)
-        hl.addWidget(text("블로그", "caption"))
-        hl.addWidget(self.blog_combo)
-        hl.addWidget(self.book_btn)
-        hl.addWidget(guide)
-        return header
-
-    def _build_menus(self) -> None:
-        mb = self.menuBar()
-
-        def action(menu, label, slot, shortcut=None, checkable=False):
-            act = QAction(label, self, checkable=checkable)
-            if shortcut:
-                act.setShortcut(QKeySequence(shortcut))
-            act.triggered.connect(slot)
-            menu.addAction(act)
-            return act
-
-        f = mb.addMenu("파일")
-        action(f, "새 자유 대화", self.new_conversation, "Ctrl+N")
-        action(f, "대화 내보내기 (JSON)…", self.export_conversation, "Ctrl+S")
-        action(f, "대화 불러오기 (JSON)…", self.import_conversation, "Ctrl+O")
-        f.addSeparator()
-        action(f, "output 폴더 열기", lambda: self._open_path(OUTPUT_DIR) if OUTPUT_DIR.exists() else None)
-        action(f, "조사 엑셀 선택…", self.pick_workbook)
-        action(f, "조사 엑셀 열기", self._open_workbook)
-        f.addSeparator()
-        action(f, "종료", self.close, "Ctrl+Q")
-
-        v = mb.addMenu("보기")
-        group = QActionGroup(self)
-        group.setExclusive(True)
-        self.research_mode_act = action(v, "🔎 조사·키워드 모드", lambda: self.set_mode(MODE_RESEARCH), "Ctrl+1", True)
-        self.writing_mode_act = action(v, "✍️ 제목·글쓰기 모드", lambda: self.set_mode(MODE_WRITING), "Ctrl+2", True)
-        group.addAction(self.research_mode_act)
-        group.addAction(self.writing_mode_act)
-        v.addSeparator()
-        self.side_action = action(v, "글쓰기 모드 오른쪽 패널 (글 파일·조사 참고)",
-                                  lambda on: self.writing.side.setVisible(on), "Ctrl+B", True)
-        self.side_action.setChecked(True)
-        self.dark_action = action(v, "다크 모드", self._toggle_theme, checkable=True)
-        self.dark_action.setChecked(self.settings.theme == "dark")
-
-        s = mb.addMenu("설정")
-        action(s, "설정…", self.open_settings, "Ctrl+,")
-        action(s, "프롬프트 프리셋 관리…", self.open_presets)
-        action(s, "구독 인증 다시 확인", self.check_auth)
-        action(s, "Claude 계정 로그인…", self.open_login)
-
-    # ================================================================ 대화(세션) 관리
-    def _new_session(self, conv: Conversation) -> ChatSession:
-        s = ChatSession(conv, self.store, self)
-        s.unseen = False
-        s.state_changed.connect(self._on_session_state)
-        s.saved.connect(lambda _s: self._refresh_sidebar())
-        s.status.connect(self._on_session_status)
-        s.file_written.connect(self._on_file_written)
-        s.stage_done.connect(lambda _s: self.writing.side.refresh_outputs())
-        s.finished.connect(self._on_session_finished)
-        self.sessions[conv.id] = s
+    def _open(self, conv: Conversation) -> ChatSession:
+        s = self.sessions.get(conv.id)
+        if s is None:
+            s = self.sessions[conv.id] = ChatSession(conv, self.store, self)
+            s.state_changed.connect(self._on_state)
+            s.status.connect(lambda _s, m: self._say(m))
+            s.file_written.connect(lambda s: QTimer.singleShot(600, lambda: self._refresh_draft(s)))
+            s.finished.connect(self._on_finished)
         return s
 
-    def _show(self, s: ChatSession, focus: bool = True) -> None:
-        """대화를 작업 화면에 띄운다. focus=False 면 화면은 그대로 두고 대화만 바꿔 둔다 (시작할 때)."""
-        prev, self.current = self.current, s
-        s.unseen = False
-        if self.pages.indexOf(s.page) < 0:
-            self.pages.addWidget(s.page)
-        self.pages.setCurrentWidget(s.page)
-        # 끝난 대화는 화면에서 떠나면 정리한다. (파일에 저장돼 있어 다시 열 수 있다) 실행 중이면 계속 둔다.
-        if prev is not None and prev is not s and not prev.busy:
-            self._drop(prev)
-        side = self.writing.side
-        if s.folder:
-            side.select_folder(s.folder)
-        self._show_reference(s)
-        if focus:
-            self.writing.show_workspace()
-            self.input.edit.setFocus()
-        self._sync_controls()
-        self._update_mode_label()
-        self._refresh_sidebar()
+    def _new(self, kind: str, row: SheetRow, folder: str = "") -> ChatSession:
+        conv = Conversation(title=row.keyword, ref={"kind": kind, "blog": self.blog, "no": row.no, "folder": folder})
+        self.convs.insert(0, conv)
+        return self._open(conv)
 
-    def _show_reference(self, s: ChatSession) -> None:
-        ref = s.conv.research_ref
-        if not ref or not ref.get("id"):
-            self.writing.side.show_reference(None)
-            return
-        try:
-            rec = self.research_store(ref.get("store", "")).find(ref.get("blog", ""), ref["id"])
-        except StoreError as e:
-            self.writing.side.show_reference(None, str(e).splitlines()[0])
-            return
-        self.writing.side.show_reference(rec)
+    def _refresh_draft(self, s: ChatSession) -> None:
+        if s is self.writing.pane.session:
+            self.writing.refresh()
 
-    def _drop(self, s: ChatSession) -> None:
-        self.pages.removeWidget(s.page)
-        if self.sessions.get(s.conv.id) is s:
-            del self.sessions[s.conv.id]
-        s.dispose()
+    def _on_state(self, s: ChatSession) -> None:
+        n = sum(1 for x in self.sessions.values() if x.busy)
+        self.running.setText(f"⏳ 실행 중 {n}" if n else "")
+        self._refresh_draft(s)
+        if s is self.keywords.pane.session:
+            self.keywords._sync()
 
-    def _running_count(self) -> int:
-        """앱 전체 동시 실행 수 (글쓰기 대화 + 조사 모드). MAX_PARALLEL 을 함께 나눠 쓴다."""
-        return sum(1 for s in self.sessions.values() if s.busy) + self.research.running_count()
-
-    def _sync_controls(self) -> None:
-        cur = self.current
-        busy = bool(cur and cur.busy)
-        self.input.set_running(busy)
-        self.input.set_placeholder(BLOG_PLACEHOLDER if cur and cur.is_blog else CHAT_PLACEHOLDER)
-        self.writing.workspace.set_followup(bool(cur and cur.is_blog), not busy and bool(cur and cur.conv.session_id))
-        n = self._running_count()
-        full = n >= MAX_PARALLEL
-        self.writing.start_view.set_can_start(
-            not full, f"지금 {MAX_PARALLEL}개가 실행 중이에요 (조사 모드 포함). 하나가 끝나면 시작할 수 있어요." if full else "")
-        r = self.research.running_count()
-        parts = [f"✍️ 글 {n - r}" if n - r else "", f"🔎 조사 {r}" if r else ""]
-        self.running_label.setText("⏳ 실행 중 " + " · ".join(p for p in parts if p) if n else "")
-        c = self.research.counts()
-        pending = c[Q_WAIT] + c[Q_RUN]
-        self.mode_switch.set_label(MODE_RESEARCH, "🔎  조사·키워드" + (f"  ·  {pending}" if pending else ""))
-        writing_busy = n - r
-        self.mode_switch.set_label(MODE_WRITING, "✍️  제목·글쓰기" + (f"  ·  ⏳{writing_busy}" if writing_busy else ""))
-        if cur:
-            self.writing.start_view.set_back(display_title(cur.conv.title) if cur.conv.messages or cur.busy else "")
-
-    # ================================================================ 모드
-    def set_mode(self, mode: str) -> None:
-        research = mode == MODE_RESEARCH
-        self.mode_stack.setCurrentWidget(self.research_page if research else self.writing)
-        self.mode_switch.set_current(mode)
-        (self.research_mode_act if research else self.writing_mode_act).setChecked(True)
-        if not research:
-            self.writing.library.refresh_records()
-            self.writing.side.refresh_outputs()
-        if self.settings.last_mode != mode:
-            self.settings.last_mode = mode
-            self.settings.save()
-
-    def _open_record_in_writing(self, blog: str, record_id: str) -> None:
-        """조사 모드의 [이 자료로 글쓰기]."""
-        if blog:
-            self.set_blog(blog)
-        self.set_mode(MODE_WRITING)
-        if not self.writing.library.select_record(record_id):
-            self.statusBar().showMessage("글쓰기 목록에서 이 자료를 찾지 못했습니다. 블로그·엑셀을 확인하세요.", 8000)
-
-    def _remember_parallel(self, _idx: int) -> None:
-        n = self.research_page.parallel_combo.currentData() or 1
-        if n != self.settings.research_parallel:
-            self.settings.research_parallel = n
-            self.settings.save()
-
-    def _open_path(self, path) -> None:
-        try:
-            os.startfile(str(path))
-        except OSError as e:
-            QMessageBox.warning(self, "열기 실패", str(e))
-
-    def _open_blog_file(self) -> None:
-        blog = self.current_blog()
-        self._open_path(BLOGS_DIR / f"{blog}.md" if blog else BLOGS_DIR)
-
-    def _open_workbook(self) -> None:
-        path = self.workbook_path()
-        if path.exists():
-            self._open_path(path)
-        else:
-            QMessageBox.information(self, "엑셀 없음", f"아직 엑셀 파일이 없습니다. 첫 조사 결과를 저장할 때 만들어집니다.\n{path}")
-
-    def _on_session_state(self, s: ChatSession) -> None:
-        self._sync_controls()
-        if s is self.current:
-            self._update_mode_label()
-        self._refresh_sidebar()
-        if not s.busy:
-            self.research.pump()  # 글쓰기 대화가 자리를 비우면(끝남·인증 실패) 기다리던 조사를 시작
-
-    def _on_session_status(self, s: ChatSession, msg: str) -> None:
-        if s is self.current:
-            self.statusBar().showMessage(msg, 0 if "응답 중" in msg else 5000)
-
-    def _on_file_written(self, s: ChatSession, path: str) -> None:
-        if s is self.current:
-            self.writing.side.select_folder_of(path)
-        else:
-            self.writing.side.refresh_outputs()
-
-    def _on_session_finished(self, s: ChatSession, result: RunResult) -> None:
-        if result.is_error and "login" in result.error.lower():
-            QMessageBox.warning(self, "로그인 필요", result.error + "\n\n터미널에서 claude → /login 으로 구독 계정에 로그인하세요.")
-            self.auth = None
-        if s.conv.research_ref:
-            self._sync_post_status(s.conv.research_ref)
-        self.research.pump()  # 자리가 났으면 기다리던 조사를 시작
-        if s is not self.current:
-            s.unseen = True
-            state = "⏹ 중지됨" if result.stopped else ("❌ 오류" if result.is_error else "✅ 완료")
-            self.statusBar().showMessage(f"{state}: {s.conv.title} — 글쓰기 모드 [💬 대화 기록]에서 열어 보세요", 10000)
-        self.writing.side.refresh_outputs()
-        self._refresh_sidebar()
+    def _on_finished(self, _s: ChatSession, result: RunResult) -> None:
         if not self.isActiveWindow():
-            QApplication.alert(self)  # 다른 창을 보고 있으면 작업 표시줄 아이콘을 깜빡여 알린다
+            self.app.alert(self)
+        if result.is_error:
+            QMessageBox.warning(self, "AI 실행 오류", result.error)
 
-    # ================================================================ 인증
-    def _locate(self) -> ClaudeCommand | None:
-        try:
-            return locate_claude(self.settings.claude_path)
-        except ClaudeNotFoundError as e:
-            self.auth_label.setText("❌ Claude Code 없음")
-            QMessageBox.critical(self, "Claude Code 를 찾을 수 없음", str(e))
-            return None
-
-    def check_auth(self, then=None, session: ChatSession | None = None, fail=None) -> None:
-        """구독 로그인 확인. 성공하면 기다리던 then() 들을, 실패하면 fail(메시지) 들을 실행한다."""
-        command = self._locate()
-        if not command:
-            if session:
-                session.set_starting(False)
-            if fail:
-                fail("")
-            return
-        if then:
-            self._after_auth.append((session, then, fail))
-        if self._auth_busy:  # 이미 확인 중이면 결과를 같이 기다린다
-            return
-        self._auth_busy = True
-        self.auth_label.setText("⏳ 구독 인증 확인 중…")
-        self._auth_checker = AuthChecker(command, self)
-        self._auth_checker.finished.connect(self._on_auth_checked)
-        self._auth_checker.start()
-
-    def _on_auth_checked(self, status: AuthStatus) -> None:
-        self._auth_busy = False
-        self.auth, self.auth_at = status, time.monotonic()
-        self.auth_label.setText(("✅ " if status.ok else "❌ ") + status.message.splitlines()[0])
-        if self._settings_dialog:
-            self._settings_dialog.set_auth_message(status.message)
-        pending, self._after_auth = self._after_auth, []
-        if status.ok:
-            for _s, then, _fail in pending:
-                then()
-        elif pending:
-            shown = any(f is None for _s, _t, f in pending)
-            if shown:
-                QMessageBox.warning(self, "구독 인증 필요", status.message)
-            for s, _then, fail in pending:
-                if s:
-                    s.set_starting(False)
-                if fail:
-                    fail("" if shown else status.message)  # 조사 대기열 여러 건이 같은 창을 여러 번 띄우지 않게
-                    shown = True
-
-    def _prepare_research_run(self, then, fail) -> None:
-        """조사 모드 실행 준비: Claude Code 찾기 + 구독 인증(캐시) 확인 후 then(command)."""
-        command = self._locate()
-        if not command:
-            fail("")
-            return
-        if self.auth and self.auth.ok and time.monotonic() - self.auth_at < AUTH_CACHE_SEC:
-            then(command)
-        else:
-            self.check_auth(then=lambda: then(command), fail=fail)
-
-    # ================================================================ 전송
-    def _on_send(self, body: str, files: list, preset: Preset | None) -> None:
-        body = apply_preset(preset.template, body) if preset else body
-        try:
-            attachments = [prepare_attachment(f) for f in files]
-        except AttachmentError as e:
-            QMessageBox.warning(self, "첨부 파일 오류", str(e))
-            return
-        if self._run(self.current, display=body, prompt=build_prompt(body, attachments),
-                     attachments=attachments):
-            self.input.clear()
-
-    def _blog_followup(self, msg: str, title_no: int) -> None:
-        s = self.current
-        if not s or not s.is_blog or not s.conv.session_id:
-            QMessageBox.information(self, "글 대화 아님", "먼저 조사 자료로 글을 시작하거나, [💬 대화 기록]에서 글 대화를 여세요.")
-            return
-        if title_no:
-            msg = f"{title_no}번 제목으로 " + msg
-        if self._run(s, display=msg, prompt=msg):
-            self.writing.workspace.reset_title_pick()
-
-    def start_from_research(self, rec: ResearchRecord, auto: bool) -> None:
-        """글쓰기 모드: 조사 자료로 새 글 폴더(00·01 복사본)를 만들고 새 대화에서 제목부터 시작한다."""
-        if self._running_count() >= MAX_PARALLEL:
-            self._warn_limit()
-            return
-        blog = self.current_blog()
-        if rec.status == STATUS_RERESEARCH and QMessageBox.question(
-                self, "재조사 요청 중", "재조사를 요청한 자료입니다. 지금 내용으로 글을 쓸까요?") != QMessageBox.StandardButton.Yes:
-            return
-        stale = stale_reason(rec)
-        if stale:
-            box = QMessageBox(QMessageBox.Icon.Warning, "오래된 조사 자료",
-                              f"{stale}\n\n변동이 큰 정보가 바뀌었을 수 있습니다. 어떻게 할까요?", parent=self)
-            use = box.addButton("그대로 쓰기", QMessageBox.ButtonRole.AcceptRole)
-            again = box.addButton("재조사 요청", QMessageBox.ButtonRole.ActionRole)
-            box.addButton("취소", QMessageBox.ButtonRole.RejectRole)
-            box.exec()
-            if box.clickedButton() is again:
-                self.request_reresearch(rec)
-                return
-            if box.clickedButton() is not use:
-                return
-        try:
-            folder = prepare_post_folder(rec, blog)
-        except (WritingError, OSError) as e:
-            QMessageBox.warning(self, "글 폴더를 만들지 못했습니다", str(e))
-            return
-        folder_rel = rel(folder)
-        store = self.research_store()
-        try:
-            store.update_fields(blog, rec.id, post_status=POST_WRITING, post_folder=folder_rel,
-                                post_date=date.today().isoformat())
-        except StoreError as e:
-            self.statusBar().showMessage(f"엑셀 글 상태를 적지 못했습니다 (글은 계속 진행): {str(e).splitlines()[0]}", 10000)
-        ref = {"blog": blog, "id": rec.id, "folder": folder_rel, "store": store.location}
-        s = self._new_session(Conversation(title=(rec.topic or rec.core_keyword)[:40], mode=MODE_BLOG, research_ref=ref))
-        self._show(s)
-        cmd = blog_write_command(folder_rel, auto)
-        self._run(s, display=cmd, prompt=cmd)
-        self.writing.library.refresh_records()
-        self.writing.side.refresh_outputs()
-        self.writing.side.select_folder(folder)
-
-    def request_reresearch(self, rec: ResearchRecord) -> None:
-        """글쓰기 모드에서는 조사하지 않는다. 조사 모드 대기열에 넣고 같은 행을 '재조사 요청' 으로 표시한다."""
-        blog = self.current_blog()
-        if any(i.record_id == rec.id and i.state in (Q_WAIT, Q_RUN) for i in self.research.items):
-            QMessageBox.information(self, "재조사 요청", "이미 조사 모드 대기열에 있습니다.")
-            return
-        kind = rec.kind.split(" (")[0].strip() if "지정" in rec.kind else ""
-        self.research.add(blog, rec.topic or rec.core_keyword, kind=kind, memo=rec.memo, replace_id=rec.id)
-        try:
-            self.research_store().update_fields(blog, rec.id, status=STATUS_RERESEARCH)
-        except StoreError as e:
-            self.statusBar().showMessage(f"엑셀에 재조사 요청을 표시하지 못했습니다: {str(e).splitlines()[0]}", 10000)
-        self.writing.library.refresh_records()
-        self.research_page.refresh_queue()
-        if QMessageBox.question(self, "재조사 요청",
-                                f"'{rec.topic}' 을(를) 조사 모드 대기열에 넣었습니다.\n조사 모드로 가서 시작할까요?") \
-                == QMessageBox.StandardButton.Yes:
-            self.set_mode(MODE_RESEARCH)
-
-    def _sync_post_status(self, ref: dict) -> None:
-        folder = PROJECT_ROOT / ref.get("folder", "")
-        if not ref.get("id") or not folder.is_dir():
-            return
-        try:
-            self.research_store(ref.get("store", "")).update_fields(
-                ref.get("blog", ""), ref["id"], post_folder=ref["folder"], **post_progress(folder))
-        except StoreError as e:
-            self.statusBar().showMessage(f"엑셀 글 상태 갱신 실패: {str(e).splitlines()[0]}", 10000)
-            return
-        self.writing.library.refresh_records()
-
-    def _on_research_saved(self, blog: str) -> None:
-        if blog == self.current_blog():
-            self.writing.library.refresh_records()
-
-    def _on_research_all_done(self, summary: str) -> None:
-        if not self.isActiveWindow():
-            QApplication.alert(self)
-        if self.mode_stack.currentWidget() is not self.research_page:
-            self.statusBar().showMessage("🔎 " + summary, 15000)
-
-    def _warn_limit(self) -> None:
-        QMessageBox.information(self, "동시 실행 한도",
-                                f"동시에 {MAX_PARALLEL}개까지 실행할 수 있습니다. 실행 중인 작업이 끝나면 다시 시도하세요.")
-
-    def _run(self, s: ChatSession | None, display: str, prompt: str, attachments=()) -> bool:
-        """실행 준비(설치·인증 확인) 후 Claude 실행. 시작 절차에 들어가면 True."""
-        if s is None or s.busy:
+    def _can_run(self) -> bool:
+        if sum(1 for s in self.sessions.values() if s.busy) >= MAX_PARALLEL:
+            QMessageBox.information(self, "잠시만요", f"동시에 {MAX_PARALLEL}개까지 실행할 수 있어요. 하나가 끝나면 다시 눌러 주세요.")
             return False
-        if self._running_count() >= MAX_PARALLEL:
-            self._warn_limit()
-            return False
-        command = self._locate()
-        if not command:
-            return False
-        start = lambda: self._start(s, command, display, prompt, list(attachments))
-        if self.auth and self.auth.ok and time.monotonic() - self.auth_at < AUTH_CACHE_SEC:
-            start()
-        else:
-            s.set_starting(True)  # 인증 확인 중 중복 전송 방지
-            self.check_auth(then=start, session=s)
         return True
 
-    def _start(self, s: ChatSession, command: ClaudeCommand, display: str, prompt: str, attachments: list) -> None:
-        guard = CHAT_GUARD_PROMPT if s.conv.mode == MODE_CHAT and self.settings.chat_guard else ""
-        err = s.start(command, display, prompt, attachments, model=self.settings.main_model,
-                      add_dirs=extra_dirs(attachments), system_prompt=guard)
-        if err:
-            QMessageBox.warning(self, "실행 실패", err)
+    def _run(self, s: ChatSession, display: str, prompt: str, attachments: list | None = None) -> bool:
+        if s.busy or not self._can_run():
+            return False
+        try:
+            command = locate_claude(self.settings.claude_path)
+        except ClaudeNotFoundError as e:
+            QMessageBox.critical(self, "Claude Code 를 찾을 수 없음", str(e))
+            return False
+        files = attachments or []
 
-    # ================================================================ 대화 목록
-    def _refresh_sidebar(self) -> None:
-        self.sidebar.clear()
-        current_id = self.current.conv.id if self.current else ""
-        for c in self.store.list():
-            live = self.sessions.get(c.id)
-            if live and live.busy:
-                icon = "⏳"
-            elif live and getattr(live, "unseen", False):
-                icon = "🔔"
+        def start() -> None:
+            err = s.start(command, display, prompt, files, self.settings.chat_model, extra_dirs(files))
+            if err:
+                QMessageBox.warning(self, "실행 실패", err)
+
+        if self.auth.ok and time.monotonic() - self.auth_at < AUTH_CACHE_SEC:
+            start()
+            return True
+        s.set_starting(True)                    # 구독 로그인인지 다시 확인하는 동안 중복 전송을 막는다
+        checker = AuthChecker(command, self)
+
+        def checked(status: AuthStatus) -> None:
+            self.auth, self.auth_at = status, time.monotonic()
+            checker.deleteLater()
+            if status.ok:
+                start()
             else:
-                icon = "📝" if c.mode == MODE_BLOG else "💬"
-            item = QListWidgetItem(f"{icon}  {display_title(c.title)}\n      {c.updated_at.replace('T', ' ')[:16]}")
-            item.setData(Qt.ItemDataRole.UserRole, c.id)
-            item.setToolTip(display_title(c.title))
-            self.sidebar.addItem(item)
-            if c.id == current_id:
-                item.setSelected(True)
+                s.set_starting(False)
+                QMessageBox.warning(self, "구독 인증 필요", status.message)
+        checker.finished.connect(checked)
+        checker.start()
+        return True
 
-    def _open_conversation(self, item: QListWidgetItem) -> None:
-        conv_id = item.data(Qt.ItemDataRole.UserRole)
-        if self.current and self.current.conv.id == conv_id:
-            self.writing.show_workspace()
-            return
-        s = self.sessions.get(conv_id)
-        if s is None:
-            try:
-                s = self._new_session(self.store.load(conv_id))
-            except (OSError, ValueError, TypeError) as e:
-                QMessageBox.warning(self, "불러오기 실패", str(e))
-                return
-        self._show(s)
-
-    def new_conversation(self) -> None:
-        self.set_mode(MODE_WRITING)
-        cur = self.current
-        if cur and not cur.busy and not cur.conv.messages and cur.conv.mode == MODE_CHAT:
-            self.input.clear()  # 이미 빈 새 대화
-            self.writing.show_workspace()
-            self._update_mode_label()
-            self.input.edit.setFocus()
-            return
-        self._show(self._new_session(Conversation()))
-        self.input.clear()
-
-    def _update_mode_label(self) -> None:
-        s = self.current
-        if not s:
-            return
-        if s.is_blog:
-            title, kind = display_title(s.conv.title), "글"
-            state = "단계마다 결과를 확인하고, 아래 버튼으로 다음 단계를 진행해요"
-        else:
-            title, kind = (display_title(s.conv.title) if s.conv.messages else "새 자유 대화"), "자유 대화"
-            state = "이어서 대화합니다" if s.conv.session_id else "글과 상관없이 무엇이든 물어보세요"
-        if s.busy:
-            state = "⏳ 실행 중 — 다른 화면으로 옮겨도 계속 진행돼요"
-        self.writing.workspace.set_header(title, state, kind)
-
-    def _sidebar_menu(self, pos) -> None:
-        item = self.sidebar.itemAt(pos)
-        if not item:
-            return
-        conv_id = item.data(Qt.ItemDataRole.UserRole)
-        live = self.sessions.get(conv_id)
-        menu = QMenu(self)
-        export = menu.addAction("내보내기 (JSON)…")
-        delete = menu.addAction("삭제")
-        delete.setEnabled(not (live and live.busy))
-        chosen = menu.exec(self.sidebar.mapToGlobal(pos))
-        if chosen == delete:
-            if QMessageBox.question(self, "삭제", "이 대화를 삭제할까요?") == QMessageBox.StandardButton.Yes:
-                self.store.delete(conv_id)
-                if live is self.current:
-                    self._show(self._new_session(Conversation()), focus=False)
-                    self.writing.show_start()
-                elif live:
-                    self._drop(live)
-                self._refresh_sidebar()
-        elif chosen == export:
-            self._export(live.conv if live else self.store.load(conv_id))
-
-    def export_conversation(self) -> None:
-        if not self.current or not self.current.conv.messages:
-            QMessageBox.information(self, "내보내기", "저장할 대화가 없습니다.")
-            return
-        self._export(self.current.conv)
-
-    def _export(self, conv: Conversation) -> None:
-        safe = "".join(ch for ch in conv.title if ch not in '\\/:*?"<>|').strip() or conv.id
-        path, _ = QFileDialog.getSaveFileName(self, "대화 내보내기", f"{safe}.json", "JSON (*.json)")
-        if path:
-            try:
-                ConversationStore.export(conv, path)
-                self.statusBar().showMessage(f"저장됨: {path}", 5000)
-            except OSError as e:
-                QMessageBox.warning(self, "저장 실패", str(e))
-
-    def import_conversation(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "대화 불러오기", "", "JSON (*.json)")
-        if not path:
+    def _send(self, s: ChatSession, message: str, files: list) -> None:
+        if s.conv.ref.get("kind") == "write" and not s.folder:
+            QMessageBox.warning(self, "작업 폴더 없음", "이 글의 작업 폴더가 없어 이어서 쓸 수 없습니다.")
             return
         try:
-            conv = self.store.import_file(path)
-        except (OSError, ValueError, TypeError, KeyError) as e:
-            QMessageBox.warning(self, "불러오기 실패", f"대화 JSON 형식이 아닙니다.\n{e}")
+            ready = [prepare_attachment(f) for f in files]
+        except AttachmentError as e:
+            QMessageBox.warning(self, "첨부 오류", str(e))
             return
-        self.set_mode(MODE_WRITING)
-        self._show(self._new_session(conv))
+        if self._run(s, message or "(첨부 파일)", build_prompt(message or "첨부 파일을 참고해 주세요.", ready), ready):
+            for page in (self.keywords, self.writing):
+                if page.pane.session is s:
+                    page.pane.input.clear()
 
-    # ================================================================ 설정
-    def _toggle_theme(self, dark: bool) -> None:
-        self.settings.theme = "dark" if dark else "light"
-        self.settings.save()
-        apply_theme(self.app, self.settings.theme)
-        for s in self.sessions.values():
-            if not s.busy:  # 실행 중인 화면은 스트리밍 중이라 다시 그리지 않는다
-                s.chat.show_messages(s.conv.messages)
+    # ================================================================ 글감·제목
+    def _ask_titles(self, row: SheetRow) -> None:
+        if not self._can_run():
+            return
+        s = self.keywords.pane.session or self._new("title", row)
+        known = self.data.known + [f"{r.keyword} — {r.title}" if r.title else r.keyword
+                                   for r in self.data.rows if r.no != row.no]
+        if self._run(s, f"제목 후보 받기: {row.keyword}", title_command(self.blog, row, known)):
+            self.keywords.show_session(s)
 
-    def open_settings(self) -> None:
-        msg = self.auth.message if self.auth else "아직 확인하지 않았습니다."
-        dlg = SettingsDialog(self.settings, msg, self)
-        dlg.recheck_auth.connect(self.check_auth)
-        self._settings_dialog = dlg
-        if dlg.exec():
+    def _go_write(self, row: SheetRow) -> None:
+        self._set_mode(WRITE)
+        self.writing.open_row(row)
+
+    # ================================================================ 글쓰기
+    def _start_writing(self, row: SheetRow) -> None:
+        if not self._can_run():
+            return
+        blog, client = self.blog, self.client
+        self.writing.start_btn.setEnabled(False)
+
+        def done(_r) -> None:
+            row.status = WRITING
+            try:
+                folder = post.create_folder(blog, row)
+            except post.PostError as e:
+                QMessageBox.warning(self, "시작하지 못했습니다", str(e))
+                self.writing.refresh()
+                return
+            if blog != self.blog:               # 기다리는 동안 블로그를 바꿨다. 폴더만 만들고 멈춘다
+                return
+            s = self._new("write", row, post.rel(folder))
+            self._patch(blog, row)
+            self._run(s, f"글쓰기 시작: {row.title}", write_command(post.rel(folder)))
+
+        def failed(error: str) -> None:
+            self.writing.refresh()
+            QMessageBox.warning(self, "시작하지 못했습니다", error)
+        background(lambda: client.update(blog, row.no, row.keyword, status=WRITING), done, failed)
+
+    def _score(self, s: ChatSession) -> None:
+        score, changed = post.review_score(s.folder)
+        if score is not None:
+            state = "그 뒤로 글을 고쳤습니다." if changed else "그 뒤로 글이 바뀌지 않았습니다."
+            if QMessageBox.question(self, "다시 검토할까요?", f"이미 {score}점으로 검토했습니다. {state}\n"
+                                    "검토는 토큰을 많이 씁니다. 다시 할까요?") != QMessageBox.StandardButton.Yes:
+                return
+        self._run(s, "검토 점수 보기", score_command(post.rel(s.folder)))
+
+    def _publish(self, s: ChatSession, row: SheetRow) -> None:
+        folder = s.folder
+        try:
+            must, hints, final = post.finish(folder)
+        except post.PostError as e:
+            QMessageBox.warning(self, "저장하지 못했습니다", str(e))
+            return
+        if must:
+            listing = "\n".join(f"- {m}" for m in must)
+            if QMessageBox.question(self, "고칠 것이 남았어요", f"아래를 고쳐야 완성본을 만들 수 있습니다.\n\n{listing}\n\n"
+                                    "AI 에게 고쳐 달라고 할까요?") == QMessageBox.StandardButton.Yes:
+                self._send(s, "완성본을 만들기 전에 아래를 고쳐 줘. 지어내지는 말고, 내가 답해야 하는 건 물어봐 줘.\n" + listing, [])
+            return
+        title = post.draft_title(folder)
+        score, changed = post.review_score(folder)
+        lines = [f"제목: {title}", "검토 점수: " + ("아직 검토하지 않음 (점수 칸은 비워 둡니다)" if score is None else
+                                               f"{score}점" + (" — 검토한 뒤 글을 고쳐서, 고치기 전 점수입니다" if changed else ""))]
+        lines += [f"참고: {h}" for h in hints]
+        if row.link:
+            lines.append("참고: 드라이브의 예전 파일은 지우지 않고 새로 올립니다.")
+        if QMessageBox.question(self, "저장할까요?", "\n".join(lines) + "\n\n구글 드라이브에 올리고 시트를 '발행 대기' 로 바꿉니다."
+                                ) != QMessageBox.StandardButton.Yes:
+            return
+        blog, client = self.blog, self.client
+        self.writing.saving.add(s.conv.id)
+        self.writing.refresh()
+
+        def work() -> dict:
+            html, zipped = post.make_zip(folder)
+            try:
+                return client.publish(blog, row, title, score, html, zipped)
+            finally:
+                zipped.unlink(missing_ok=True)
+
+        def done(out: dict) -> None:
+            self.writing.saving.discard(s.conv.id)
+            row.title, row.status, row.link = title, out["status"], out["url"]
+            row.score = "" if score is None else str(score)
+            s.notice(f"저장했습니다. 시트 {row.no}번은 '{row.status}' 입니다.\n완성본: {post.rel(final)}")
+            self._patch(blog, row)
+            self.writing.refresh()
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(final)))   # 바로 복사해 네이버에 붙여 넣을 수 있게
+
+        def failed(error: str) -> None:
+            self.writing.saving.discard(s.conv.id)
+            self.writing.refresh()
+            QMessageBox.warning(self, "저장하지 못했습니다", f"{error}\n\n완성본은 이 PC 에 있습니다: {post.rel(final)}\n"
+                                "연결이 끊긴 경우 드라이브에는 올라갔을 수 있으니 새로고침해 확인한 뒤 다시 눌러 주세요.")
+        background(work, done, failed)
+
+    # ================================================================ 기타
+    def _settings(self) -> None:
+        old = (self.settings.sheet_url, self.settings.sheet_key)
+        if SettingsDialog(self.settings, self.blog, self.auth.message, self).exec():
             apply_theme(self.app, self.settings.theme)
-            self.dark_action.setChecked(self.settings.theme == "dark")
-            for s in self.sessions.values():
-                s.stages.refresh_models()
-            self.auth = None  # Claude 경로가 바뀌었을 수 있으니 다음 실행 때 다시 확인
-            self.check_auth()
-        self._settings_dialog = None
-
-    def open_login(self) -> None:
-        if self._running_count():
-            QMessageBox.information(self, "실행 중", "실행 중인 작업이 모두 끝난 뒤 로그인하세요.")
-            return
-        dlg = LoginDialog(self.settings, self)
-        if dlg.exec() and dlg.status:
-            self._on_auth_checked(dlg.status)
-
-    def open_presets(self) -> None:
-        dlg = PresetDialog(self.presets, self)
-        if dlg.exec():
-            self.presets = dlg.presets
-            self.preset_store.save(self.presets)
-            self.input.set_presets(self.presets)
-
-    # ================================================================ 창 이벤트
-    def dragEnterEvent(self, e) -> None:
-        if e.mimeData().hasUrls() and self.mode_stack.currentWidget() is self.writing:
-            e.acceptProposedAction()
-
-    def dropEvent(self, e) -> None:
-        self.input.add_files([u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()])
-        self.writing.show_workspace()
+            if old != (self.settings.sheet_url, self.settings.sheet_key) and self.client.ready:
+                self.reload()
 
     def closeEvent(self, e) -> None:
-        running = [s for s in self.sessions.values() if s.busy]
-        n_research = self.research.running_count()
-        if running or n_research:
-            if QMessageBox.question(self, "종료", f"실행 중인 작업이 {len(running) + n_research}개 있습니다. 모두 중지하고 종료할까요?\n"
-                                    "(조사 대기열은 저장돼 있어 다음에 이어서 할 수 있습니다)") \
-                    != QMessageBox.StandardButton.Yes:
-                e.ignore()
-                return
-            for s in running:
-                s.stop()
-            self.research.stop()
+        busy = [s for s in self.sessions.values() if s.busy]
+        if self.keywords.saving or self.writing.saving:
+            QMessageBox.information(self, "저장하는 중", "시트·드라이브에 저장하고 있습니다. 끝난 뒤 닫아 주세요.")
+            e.ignore()
+            return
+        if not self.keywords.confirm_leave():
+            e.ignore()
+            return
+        if busy and QMessageBox.question(self, "종료", f"실행 중인 AI 작업 {len(busy)}개를 멈추고 닫을까요?") != QMessageBox.StandardButton.Yes:
+            e.ignore()
+            return
+        for s in busy:
+            s.stop()
         e.accept()

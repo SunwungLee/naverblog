@@ -34,6 +34,7 @@ def main() -> int:
         "--icon", str(assets / "app.ico"),                       # 탐색기·작업 표시줄의 exe 아이콘
         "--add-data", f"{assets / 'app.png'};assets",            # 실행 중 창 아이콘
         "--paths", str(APP_DIR),
+        "--hidden-import", "argparse", "--hidden-import", "zipfile",  # tools/ 의 도구를 실행 중에 불러 쓴다
         "--distpath", str(PROJECT_ROOT),
         "--workpath", str(work),
         "--specpath", str(work),

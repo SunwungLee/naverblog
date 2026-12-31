@@ -1,28 +1,23 @@
-"""블로그·글 형식 목록과 Claude 명령 만들기.
+"""블로그 목록과 Claude 명령 만들기.
 
-- prompts/02-블로그/<이름>.md : 블로그별 지침. 파일 이름이 블로그 이름.
-- prompts/03-글형식/<형식>.md : 글 형식별 지침. 고르지 않으면 Claude 가 주제를 보고 자동으로 정한다.
-- 명령: /research (조사 모드), /topics (소재 추천), /blog-write (글쓰기 모드). 터미널용 /blog·/blog-step 은 그대로 있다.
+- prompts/02-블로그/<이름>.md : 파일 이름이 블로그 이름이자 시트의 글감 탭 이름이다.
+- 명령: /app-title (제목 상의), /app-write (글쓰기 대화), /app-score (마지막 검토). 내용은 .claude/commands/ 에 있다.
 """
 from __future__ import annotations
 
-from pathlib import Path
+import re
 
-from .paths import BLOGS_DIR, TYPES_DIR
+from .paths import BLOGS_DIR
+from .sheet import SheetRow
 
-
-def _names(folder: Path) -> list[str]:
-    if not folder.is_dir():
-        return []
-    return sorted(p.stem for p in folder.glob("*.md") if not p.name.startswith(("_", ".")))
+KINDS = ("리뷰형", "체험형")
+MAX_KNOWN = 60   # AI 에게 알려 줄 기존 글감 수 (토큰 절약)
 
 
 def list_blogs() -> list[str]:
-    return _names(BLOGS_DIR)
-
-
-def list_types() -> list[str]:
-    return _names(TYPES_DIR)
+    if not BLOGS_DIR.is_dir():
+        return []
+    return sorted(p.stem for p in BLOGS_DIR.glob("*.md") if not p.name.startswith(("_", ".")))
 
 
 def _clean(text: str) -> str:
@@ -30,27 +25,33 @@ def _clean(text: str) -> str:
     return " ".join(str(text).replace("[", "(").replace("]", ")").split())
 
 
-def research_command(topic: str, blog: str, kind: str, folder: str, research_id: str, memo: str = "") -> str:
-    """조사 모드: 1단계 조사만. 결과는 folder 의 01-research.md + summary.json."""
-    parts = ["/research", f"[블로그: {_clean(blog) or '없음'}]"]
-    if kind:
-        parts.append(f"[형식: {_clean(kind)}]")
-    parts += [f"[폴더: {folder}]", f"[ID: {research_id}]"]
-    if memo:
-        parts.append(f"[메모: {_clean(memo)}]")
-    parts.append(_clean(topic))
-    return " ".join(parts)
+def title_command(blog: str, row: SheetRow, known: list[str]) -> str:
+    lines = [f"/app-title [블로그: {_clean(blog)}] [형식: {_clean(row.kind)}] [키워드: {_clean(row.keyword)}]"]
+    if row.title:
+        lines.append(f"지금 제목: {_clean(row.title)}")
+    lines += ["", "## 글쓴이 메모", row.memo.strip() or "(없음)", "", "## 이미 있는 글감·제목 (겹치지 않게)"]
+    lines += [f"- {_clean(k)}" for k in known[-MAX_KNOWN:]] or ["(없음)"]
+    return "\n".join(lines)
 
 
-def blog_write_command(folder: str, auto: bool) -> str:
-    """글쓰기 모드: 준비된 글 폴더(00·01 복사본)로 2단계 제목부터."""
-    return f"/blog-write [폴더: {folder}] [진행: {'끝까지' if auto else '제목에서 멈춤'}]"
+def write_command(folder: str) -> str:
+    return f"/app-write [폴더: {folder}]"
 
 
-def topics_command(blog: str, count: int, save_to: str, existing: list[str]) -> str:
-    """조사 모드 소재 추천: 결과를 save_to(JSON)에 저장한다."""
-    head = f"/topics [블로그: {_clean(blog) or '없음'}] [개수: {count}] [저장: {save_to}]"
-    if not existing:
-        return head + "\n이미 조사했거나 대기 중인 주제: 없음"
-    lines = "\n".join(f"- {_clean(t)}" for t in existing[:80])
-    return head + "\n이미 조사했거나 대기 중인 주제 (겹치지 않게):\n" + lines
+def score_command(folder: str) -> str:
+    return f"/app-score [폴더: {folder}]"
+
+
+def parse_titles(answer: str) -> list[str]:
+    """답변의 마지막 '제목 후보' 아래 번호 목록. 없으면 빈 목록."""
+    parts = re.split(r"^[#*\s]*제목 후보.*$", answer, flags=re.M)
+    if len(parts) < 2:
+        return []
+    found = []
+    for line in parts[-1].splitlines():
+        m = re.match(r"^\s*\d+[.)]\s+(.+)$", line)
+        if m:
+            found.append(m[1].strip().strip("*\"“” ").strip())
+        elif found and line.strip() and not line.startswith((" ", "\t")):
+            break   # 목록이 끝남 (들여 쓴 줄은 후보 설명)
+    return [t for t in found if t][:7]

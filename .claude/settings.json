@@ -7,8 +7,7 @@
       "Bash(python tools/check_post.py:*)",
       "Bash(python tools/pack_post.py:*)",
       "Read(./**)",
-      "Edit(./output/**)",
-      "Edit(./research/**)"
+      "Edit(./output/**)"
     ],
     "deny": [
       "Read(./.env)",

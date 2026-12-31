@@ -20,21 +20,29 @@ def ref(path):
     return f"sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}:{path.resolve().as_posix()}"
 
 
-def pack(folder):
+def make_zip(folder):
+    """(완성본, 작업 파일 zip) 경로. 문제가 있으면 ValueError. (앱도 이 함수를 쓴다)"""
     folder = folder.resolve()
     if folder.parent != OUTPUT or not folder.is_dir():
-        print("❌ output/ 바로 아래의 글 폴더만 보관합니다.")
-        return 1
+        raise ValueError("output/ 바로 아래의 글 폴더만 보관합니다.")
     files = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix in (".md", ".html"))
     posts = [p for p in files if p.suffix == ".html" and p.name != "06-final.html"]
     if len(posts) != 1:
-        print(f"❌ 완성본(글 제목.html)이 1개여야 합니다. 지금 {len(posts)}개.")
-        return 1
+        raise ValueError(f"완성본(글 제목.html)이 1개여야 합니다. 지금 {len(posts)}개.")
     target = OUTPUT / f"{folder.name}.zip"  # 프로젝트 밖(/tmp)의 파일은 드라이브로 올릴 수 없다
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
         for p in files:
             z.write(p, f"{folder.name}/{p.name}")
-    print(f"완성본 이름: {posts[0].name}\n완성본: {ref(posts[0])}")
+    return posts[0], target
+
+
+def pack(folder):
+    try:
+        post, target = make_zip(folder)
+    except ValueError as e:
+        print(f"❌ {e}")
+        return 1
+    print(f"완성본 이름: {post.name}\n완성본: {ref(post)}")
     print(f"작업 파일 이름: {target.name}\n작업 파일: {ref(target)}")
     return 0
 

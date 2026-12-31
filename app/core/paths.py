@@ -29,17 +29,10 @@ CONVERSATIONS_DIR = DATA_DIR / "conversations"
 # docx 처럼 Claude 가 직접 못 읽는 첨부를 텍스트로 바꿔 두는 곳 (프로젝트 안이라 읽기 권한이 이미 있다)
 ATTACH_CACHE_DIR = DATA_DIR / "attachments"
 SETTINGS_FILE = DATA_DIR / "settings.json"
-PRESETS_FILE = DATA_DIR / "presets.json"
-RESEARCH_QUEUE_FILE = DATA_DIR / "research_queue.json"
 
-AGENTS_DIR = PROJECT_ROOT / ".claude" / "agents"
+TOOLS_DIR = PROJECT_ROOT / "tools"
 OUTPUT_DIR = PROJECT_ROOT / "output"
 BLOGS_DIR = PROJECT_ROOT / "prompts" / "02-블로그"
-TYPES_DIR = PROJECT_ROOT / "prompts" / "03-글형식"
-# 조사 모드 결과: 주제마다 research/<시트>/<조사 ID>/ 폴더 (Claude 가 씀) + 조사 엑셀 (앱만 씀)
-RESEARCH_DIR = PROJECT_ROOT / "research"
-SUGGEST_DIR = RESEARCH_DIR / "_suggestions"
-DEFAULT_WORKBOOK = RESEARCH_DIR / "research-library.xlsx"
 
 
 def ensure_dirs() -> None:

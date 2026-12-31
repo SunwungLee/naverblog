@@ -1,6 +1,7 @@
 /**
  * 글감 관리 시트에 붙이는 구글 앱스 스크립트.
- * 시트 메뉴 [블로그 도구] 에서 네이버 월 검색량과 연관 검색어를 채운다.
+ * 1) 시트 메뉴 [블로그 도구] 에서 네이버 월 검색량과 연관 검색어를 채운다.
+ * 2) PC 앱(app/)이 글감 탭을 읽고 쓰고, 완성본을 드라이브에 저장하는 연결 창구(doPost)가 된다. 설치: app/README.md
  *
  * - 네이버 검색광고 API(공식) 의 키워드 도구를 쓴다. 네이버 화면을 긁어 오지 않는다.
  * - 키는 사용자 본인의 구글 계정(UserProperties)에만 저장한다. 시트·저장소·AI 에는 남지 않는다.
@@ -17,6 +18,8 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('블로그 도구')
     .addItem('1. 네이버 키 등록', 'saveKeys')
     .addItem('2. 검색량 채우기', 'fillVolumes')
+    .addSeparator()
+    .addItem('3. 앱 연결 키 만들기', 'makeAppKey')
     .addToUi();
 }
 
@@ -146,4 +149,165 @@ function writeRelated_(book, rows) {
   sheet.getRange(1, 1, 1, 7).setFontWeight('bold').setBackground('#D9E7F7');
   sheet.getRange(2, 5, rows.length, 1).setNumberFormat('#,##0');
   sheet.setFrozenRows(1);
+}
+
+// ==================================================================== PC 앱 연결
+// 웹 앱으로 배포하면 앱이 이 주소로 요청을 보낸다. 연결 키가 맞을 때만 일한다.
+// 할 수 있는 일은 네 가지뿐이다: 글감 읽기, 글감 추가, 글감 고치기, 완성본 저장. 지우는 기능은 없다.
+const KEYWORD = '글감 (검색어)';
+const EDITABLE = ['형식', KEYWORD, '내 메모', '글 제목', '상태'];
+const WORK_FOLDER = '작업 파일 (지우지 마세요)';
+
+function makeAppKey() {
+  const props = PropertiesService.getScriptProperties();
+  const ui = SpreadsheetApp.getUi();
+  if (props.getProperty('appKey')) {
+    const answer = ui.alert('앱 연결 키', '이미 만든 키가 있습니다. 새로 만들면 예전 키는 못 씁니다. 새로 만들까요?', ui.ButtonSet.YES_NO);
+    if (answer !== ui.Button.YES) return;
+  }
+  const key = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+  props.setProperty('appKey', key);
+  const page = HtmlService.createHtmlOutput(
+    '<p style="font-family:sans-serif">아래 키를 복사해 앱 [설정 → 구글 시트] 에 붙여 넣으세요. 다른 사람에게 보여주지 마세요.</p>' +
+    '<input style="width:100%" readonly onclick="this.select()" value="' + key + '">').setWidth(480).setHeight(120);
+  ui.showModalDialog(page, '앱 연결 키');
+}
+
+function doPost(e) {
+  let out;
+  try {
+    const q = JSON.parse(e.postData.contents);
+    const key = PropertiesService.getScriptProperties().getProperty('appKey');
+    if (!key || q.key !== key) throw new Error('연결 키가 맞지 않습니다. 시트 메뉴 [블로그 도구 → 3. 앱 연결 키 만들기] 를 확인하세요.');
+    out = Object.assign({ ok: true }, appAction_(q));
+  } catch (err) {
+    out = { ok: false, error: String((err && err.message) || err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function appAction_(q) {
+  if (q.action === 'list') return appList_(q);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (q.action === 'add') return appAdd_(q);
+    if (q.action === 'update') return appUpdate_(q);
+    if (q.action === 'publish') return appPublish_(q);
+  } finally {
+    SpreadsheetApp.flush();
+    lock.releaseLock();
+  }
+  throw new Error('모르는 요청입니다: ' + q.action);
+}
+
+/** 리뷰형·체험형 탭(블로그 이름과 같은 탭). 정보형 탭은 앱이 고치지 않는다. */
+function blogSheet_(blog) {
+  const sheet = SpreadsheetApp.getActive().getSheetByName(String(blog || ''));
+  const head = sheet ? headers_(sheet) : {};
+  if (!sheet || /_정보$/.test(blog) || !NEEDED.every((name) => head[name])) throw new Error('글감 탭을 찾지 못했습니다: ' + blog);
+  return { sheet, head };
+}
+
+function readRows_(sheet) {
+  const head = headers_(sheet);
+  const range = sheet.getDataRange();
+  const shown = range.getDisplayValues();
+  const formulas = range.getFormulas();
+  const rows = [];
+  for (let i = 2; i < shown.length; i++) {
+    const row = {};
+    for (const name in head) row[name] = shown[i][head[name] - 1];
+    if (!row[KEYWORD].trim() && !row['번호'].trim()) continue;
+    if (head['글 파일']) {
+      const link = formulas[i][head['글 파일'] - 1].match(/HYPERLINK\("([^"]+)"/i);
+      row['글 파일'] = link ? link[1] : row['글 파일'];
+    }
+    row._line = i + 1;
+    rows.push(row);
+  }
+  return rows;
+}
+
+function appList_(q) {
+  const book = SpreadsheetApp.getActive();
+  const info = book.getSheetByName(q.blog + '_정보');
+  const forms = {};
+  const formSheet = book.getSheetByName('메모 양식');
+  if (formSheet) {
+    formSheet.getDataRange().getDisplayValues().slice(2).forEach((r) => {
+      const kind = r[0].split(' (')[0].trim();
+      if (/형$/.test(kind)) forms[kind] = r[1];
+    });
+  }
+  return {
+    rows: readRows_(blogSheet_(q.blog).sheet),
+    info: info ? readRows_(info).map((r) => ({ keyword: r[KEYWORD], title: r['글 제목'] || '' })) : [],
+    forms: forms,
+  };
+}
+
+/** 번호로 줄을 찾는다. 그사이 다른 글감으로 바뀌었으면 멈춘다. */
+function findRow_(sheet, q) {
+  const row = readRows_(sheet).find((r) => r['번호'].trim() === String(q.no).trim() && String(q.no).trim());
+  if (!row) throw new Error(q.no + '번 글감을 시트에서 찾지 못했습니다. 새로고침해 주세요.');
+  if (row[KEYWORD].trim() !== String(q.was).trim()) throw new Error(q.no + '번 글감이 시트에서 바뀌었습니다. 새로고침한 뒤 다시 해 주세요.');
+  return row;
+}
+
+/** 사람이 적은 글이 수식으로 바뀌지 않게 한다. */
+function plain_(value) {
+  const s = String(value === null || value === undefined ? '' : value);
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+
+function writeValues_(sheet, head, line, values) {
+  for (const name in values) {
+    if (EDITABLE.indexOf(name) < 0) throw new Error('앱이 고칠 수 없는 칸입니다: ' + name);
+    if (!head[name]) throw new Error('시트에 "' + name + '" 열이 없습니다.');
+  }
+  for (const name in values) sheet.getRange(line, head[name]).setValue(plain_(values[name]));
+}
+
+function appAdd_(q) {
+  const { sheet, head } = blogSheet_(q.blog);
+  if (!String(q.values[KEYWORD] || '').trim()) throw new Error('키워드가 비어 있습니다.');
+  const rows = readRows_(sheet);
+  const no = rows.reduce((m, r) => Math.max(m, parseInt(r['번호'], 10) || 0), 0) + 1;
+  const line = rows.reduce((m, r) => Math.max(m, r._line), 2) + 1;
+  if (line > sheet.getMaxRows()) sheet.insertRowAfter(sheet.getMaxRows());
+  writeValues_(sheet, head, line, Object.assign({ '상태': '대기' }, q.values));
+  sheet.getRange(line, head['번호']).setValue(no);
+  return { no: String(no) };
+}
+
+function appUpdate_(q) {
+  const { sheet, head } = blogSheet_(q.blog);
+  writeValues_(sheet, head, findRow_(sheet, q)._line, q.values);
+  return {};
+}
+
+function childFolder_(parent, name) {
+  const found = parent.getFoldersByName(name);
+  return found.hasNext() ? found.next() : parent.createFolder(name);
+}
+
+/** 완성본(.html)과 작업 파일(.zip)을 드라이브에 새로 올리고 줄을 갱신한다. 예전 파일은 지우지 않는다. */
+function appPublish_(q) {
+  const { sheet, head } = blogSheet_(q.blog);
+  const row = findRow_(sheet, q);
+  for (const name of ['글 제목', '글 파일', '검토 점수', '완성일']) {
+    if (!head[name]) throw new Error('시트에 "' + name + '" 열이 없습니다.');
+  }
+  const parents = DriveApp.getFileById(SpreadsheetApp.getActive().getId()).getParents();
+  if (!parents.hasNext()) throw new Error('시트가 들어 있는 드라이브 폴더를 찾지 못했습니다.');
+  const folder = childFolder_(parents.next(), q.blog);
+  childFolder_(folder, WORK_FOLDER).createFile(Utilities.newBlob(Utilities.base64Decode(q.zip.base64), 'application/zip', q.zip.name));
+  const file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(q.html.base64), 'text/html', q.html.name));
+  const done = row['상태'] === '발행 완료' ? '발행 완료' : '발행 대기';
+  writeValues_(sheet, head, row._line, { '글 제목': q.title, '상태': done });
+  sheet.getRange(row._line, head['글 파일']).setFormula('=HYPERLINK("' + file.getUrl() + '","열기")');
+  sheet.getRange(row._line, head['검토 점수']).setValue(q.score === null || q.score === undefined ? '' : q.score);
+  sheet.getRange(row._line, head['완성일']).setValue(Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'));
+  return { url: file.getUrl(), status: done };
 }
