@@ -1,0 +1,73 @@
+"""완성한 글의 작업 폴더를 구글 드라이브에 보관하고, 다른 대화에서 다시 꺼내는 도구.
+
+  python tools/pack_post.py "output/2026-12-31-주제"          # zip 을 만들고 올릴 파일 정보를 출력
+  python tools/pack_post.py --unpack 내려받은.zip             # output/ 아래에 작업 폴더를 되살림
+
+output/ 은 저장소에 올라가지 않고 클라우드 작업 공간은 지워지므로, 글이 완성될 때마다 보관한다.
+업로드 자체는 Claude 가 구글 드라이브 연결로 한다. 이 도구는 인터넷에 접속하지 않는다.
+"""
+import argparse
+import hashlib
+import sys
+import zipfile
+from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parent.parent
+OUTPUT = ROOT / "output"
+
+
+def ref(path):
+    return f"sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}:{path.resolve().as_posix()}"
+
+
+def pack(folder):
+    folder = folder.resolve()
+    if folder.parent != OUTPUT or not folder.is_dir():
+        print("❌ output/ 바로 아래의 글 폴더만 보관합니다.")
+        return 1
+    files = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix in (".md", ".html"))
+    posts = [p for p in files if p.suffix == ".html" and p.name != "06-final.html"]
+    if len(posts) != 1:
+        print(f"❌ 완성본(글 제목.html)이 1개여야 합니다. 지금 {len(posts)}개.")
+        return 1
+    target = OUTPUT / f"{folder.name}.zip"  # 프로젝트 밖(/tmp)의 파일은 드라이브로 올릴 수 없다
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in files:
+            z.write(p, f"{folder.name}/{p.name}")
+    print(f"완성본 이름: {posts[0].name}\n완성본: {ref(posts[0])}")
+    print(f"작업 파일 이름: {target.name}\n작업 파일: {ref(target)}")
+    return 0
+
+
+def unpack(archive):
+    with zipfile.ZipFile(archive) as z:
+        names = [i.filename for i in z.infolist() if not i.is_dir()]
+        parts = [PurePosixPath(n).parts for n in names]
+        # 폴더 하나 + 글 파일만 받는다. (밖으로 나가는 경로를 막는다)
+        ok = names and all(len(p) == 2 and ".." not in p and "\\" not in n and n.endswith((".md", ".html"))
+                           for n, p in zip(names, parts)) and len({p[0] for p in parts}) == 1
+        if not ok or parts[0][0] in ("/", "."):
+            print("❌ 글 작업 파일 형식이 아닙니다. 풀지 않았습니다.")
+            return 1
+        folder = OUTPUT / parts[0][0]
+        if folder.exists():
+            print(f"❌ 이미 있는 폴더입니다. 덮어쓰지 않았습니다: {folder.relative_to(ROOT)}")
+            return 1
+        folder.mkdir(parents=True)
+        for n, p in zip(names, parts):
+            (folder / p[1]).write_bytes(z.read(n))
+    print(f"✅ 되살림: {folder.relative_to(ROOT)} (파일 {len(names)}개)")
+    return 0
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("path")
+    ap.add_argument("--unpack", action="store_true")
+    a = ap.parse_args()
+    return unpack(Path(a.path)) if a.unpack else pack(Path(a.path))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

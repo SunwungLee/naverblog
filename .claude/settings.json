@@ -5,6 +5,7 @@
       "WebFetch",
       "Bash(python tools/fetch_source.py:*)",
       "Bash(python tools/check_post.py:*)",
+      "Bash(python tools/pack_post.py:*)",
       "Read(./**)",
       "Edit(./output/**)",
       "Edit(./research/**)"
