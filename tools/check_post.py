@@ -52,6 +52,9 @@ def check_draft(body: str, keyword: str, kind: str, paid: bool) -> list[str]:
         if not 4 <= n <= 7:
             bad.append(f"⚠️ 핵심 키워드 {n}회")
     print(f"- 소제목 {len(heads)}개 / 표 {tables}개 / 이미지 자리 {imgs}개 / 경험 빈칸 {exp}개 / [확인 필요] {need}개 / [자료 필요] {data}개")
+    left = exp + (imgs + need + data if kind == "정보형" else 0)
+    if left:
+        bad.append(f"❌ 사람이 채워야 할 표시가 {left}개 남음 (정보형은 모두 0개, 다른 형식은 경험 빈칸 0개)")
     if not low <= len(plain) <= high:
         bad.append(f"⚠️ 글자 수 {len(plain):,}")
     links = body.count("[🔗")
