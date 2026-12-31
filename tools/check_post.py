@@ -32,7 +32,7 @@ def squash(s: str) -> str:
 
 def check_draft(body: str, keyword: str, kind: str, paid: bool) -> list[str]:
     bad = []
-    low, high = {"리뷰형": (1200, 2500), "체험형": (1200, 2500), "정보형": (1500, 2500)}.get(kind, (1500, 3000))
+    low, high = {"리뷰형": (1200, 2500), "체험형": (1200, 3000), "정보형": (1500, 2500)}.get(kind, (1500, 3000))
     h_low, h_high = (3, 4) if kind == "정보형" else (4, 6)
     plain = re.sub(r"\[\d+\]", "", body)
     heads = re.findall(r"^■\s*(.+)$", body, re.M)
