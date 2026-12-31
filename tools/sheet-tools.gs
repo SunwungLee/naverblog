@@ -4,9 +4,9 @@
  *
  * - 네이버 검색광고 API(공식) 의 키워드 도구를 쓴다. 네이버 화면을 긁어 오지 않는다.
  * - 키는 사용자 본인의 구글 계정(UserProperties)에만 저장한다. 시트·저장소·AI 에는 남지 않는다.
- * - 블로그 탭(2행에 번호·상태·글감 (검색어)·형식 제목이 있는 탭) 전부에서 상태가 대기·쓰기인 줄만 채운다.
+ * - 블로그 탭(2행에 번호·상태·글감 (검색어) 제목이 있는 탭. 예: 글로리파파_정보, 글로리파파) 전부에서 상태가 대기·쓰기인 줄만 채운다.
  */
-const NEEDED = ['번호', '상태', '글감 (검색어)', '형식'];
+const NEEDED = ['번호', '상태', '글감 (검색어)'];
 const RELATED_TAB = '검색어 자료';
 const VOLUME = '월 검색량';
 const HOST = 'https://api.searchad.naver.com';
@@ -71,9 +71,10 @@ function fillVolumes() {
 function fillSheet_(sheet, keys, today, related) {
   let head = headers_(sheet);
   if (!head[VOLUME]) {
-    sheet.insertColumnAfter(head['형식']);
-    sheet.getRange(3, head['형식'] + 1, sheet.getMaxRows() - 2, 1).clearDataValidations().setNumberFormat('#,##0');
-    sheet.getRange(2, head['형식'] + 1).setValue(VOLUME);
+    const at = head['글감 (검색어)'];
+    sheet.insertColumnAfter(at);
+    sheet.getRange(3, at + 1, sheet.getMaxRows() - 2, 1).clearDataValidations().setNumberFormat('#,##0');
+    sheet.getRange(2, at + 1).setValue(VOLUME);
     head = headers_(sheet);
   }
   const rows = sheet.getDataRange().getValues();
