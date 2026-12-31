@@ -3,6 +3,8 @@
     "allow": [
       "WebSearch",
       "WebFetch",
+      "Bash(python tools/fetch_source.py:*)",
+      "Bash(python tools/check_post.py:*)",
       "Read(./**)",
       "Edit(./output/**)",
       "Edit(./research/**)"

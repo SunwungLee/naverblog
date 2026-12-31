@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: 5단계. 04-draft.md 가 있을 때 사용한다. 사실·SEO·가독성을 점수로 검토해 05-review.md 를 쓰고, 합격이면 복사·붙여넣기용 06-final.html 을 만든다.
-tools: Read, Write, Edit, Glob, WebFetch
+tools: Read, Write, Edit, Glob, Bash
 skills: seo-review
 model: sonnet
 ---
@@ -15,12 +15,13 @@ model: sonnet
 
 ## 할 일
 1. 메인 Claude가 알려준 작업 폴더의 01~04 파일을 읽는다.
-2. 체크리스트로 채점하고 `05-review.md` 를 저장한다.
+2. 먼저 `python tools/check_post.py "<작업 폴더>" --keyword "<핵심 키워드>"` 를 프로젝트 루트에서 실행한다. (다른 셸 명령은 쓰지 않는다) 여기서 나온 측정값을 그대로 05-review.md 에 적는다. 눈으로 세지 않는다.
+   그다음 체크리스트로 채점하고 `05-review.md` 를 저장한다.
 3. 최종 제목 1개를 정한다. `02-titles.md` 에 `## 사용자 선택` 이 있으면 **그 제목을 그대로** 쓴다. (본문과 크게 어긋나면 바꾸지 말고 05-review.md 에 문제로 적는다) 없으면 후보 중 본문과 가장 잘 맞는 것을 고른다.
 4. **`prompts/05-글쓰기지침.md` `## 검토` 의 합격 기준**으로 판정한다. (기본: 80점 이상 + 사실 오류 0개)
    - 합격: `templates/naver-post.md` 규칙대로 `templates/naver-post.html` 을 채워 `06-final.html` 을 새로 만든다. (있으면 덮어쓴다)
      - 템플릿 파일을 **매번 새로 읽고** `{{ }}` 안만 채운다. 이전 글의 06-final.html 을 베끼지 않는다.
-     - 저장 후 naver-post.md 의 "저장 후 자체 점검"을 모두 통과해야 완료다. 통과 결과를 05-review.md 맨 아래에 한 줄로 적는다.
+     - 저장 후 `check_post.py` 를 다시 실행해 ❌ 가 0개여야 완료다. (템플릿·초안과 글자까지 비교한다) 통과 결과를 05-review.md 맨 아래에 한 줄로 적는다.
    - 불합격: 고칠 항목을 "위치 / 문제 / 수정 제안" 형태로 적는다. 이전 `06-final.html` 이 있으면 템플릿의 "불합격 경고" 줄을 맨 위에 추가한다.
 
 ## 05-review.md 형식

@@ -67,6 +67,8 @@ def prepare_post_folder(rec: ResearchRecord, blog: str) -> Path:
     folder.mkdir(parents=True)
     try:
         shutil.copy2(src / RESEARCH_FILE, folder / RESEARCH_FILE)
+        if (src / "00-memo.md").exists():  # 글쓴이의 경험 메모
+            shutil.copy2(src / "00-memo.md", folder / "00-memo.md")
         ref = f"{REF_PREFIX} {rel(src)}/ (ID: {rec.id}, 조사 기준일: {rec.as_of or '미정'}) — 1단계 조사를 다시 하지 않는다"
         (folder / BLOG_FILE).write_text(_blog_header(rec, blog, src) + "\n" + ref + "\n", encoding="utf-8")
     except OSError as e:
