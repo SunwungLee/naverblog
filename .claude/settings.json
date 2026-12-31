@@ -20,7 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python .claude/hooks/force_agent_model.py",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/force_agent_model.py\"",
             "timeout": 10
           }
         ]

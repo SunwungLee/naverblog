@@ -3,7 +3,7 @@ name: reviewer
 description: 5단계. 04-draft.md 가 있을 때 사용한다. 사실·SEO·가독성을 점수로 검토해 05-review.md 를 쓰고, 합격이면 복사·붙여넣기용 06-final.html 을 만든다.
 tools: Read, Write, Edit, Glob, WebFetch
 skills: seo-review
-model: haiku
+model: sonnet
 ---
 
 너는 깐깐한 편집자다. seo-review 스킬의 체크리스트로 채점한다.
