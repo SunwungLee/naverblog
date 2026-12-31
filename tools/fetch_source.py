@@ -26,6 +26,7 @@ import zipfile
 EXTRA_HOSTS = ("www.pediatrics.or.kr",)  # 정부가 아니지만 공식으로 인정하는 학회 등
 MAX_BYTES = 20_000_000
 MAX_CHARS = 9_000
+DEADLINE = 45  # 주소 하나에 쓰는 최대 시간(초). 연결이 계속 끊겨도 여기서 멈춘다
 LAW = "https://www.law.go.kr"
 
 
@@ -47,14 +48,16 @@ def get(url: str, tries: int = 5) -> bytes:
     if not allowed(url):
         raise SystemExit(f"❌ 공식 사이트가 아니라 열지 않습니다: {url}")
     opener = urllib.request.build_opener(_Redirect)
-    err = None
+    err, end = None, time.monotonic() + DEADLINE
     for i in range(tries):  # 정부 사이트는 연결이 자주 끊겨 다시 시도한다
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "ko"})
-            with opener.open(req, timeout=15) as r:
+            with opener.open(req, timeout=max(3, min(15, end - time.monotonic()))) as r:
                 return r.read(MAX_BYTES)
         except (urllib.error.URLError, OSError) as e:
             err = e
+            if time.monotonic() + 1 + 2 * i > end - 3:
+                break
             time.sleep(1 + 2 * i)
     raise SystemExit(f"❌ 열지 못했습니다: {url}\n   {err}\n   → 이 자료는 [확인 필요]로 두세요.")
 
@@ -141,7 +144,7 @@ def law(name: str) -> str:
     hist = html_text(get(f"{LAW}/LSW/lsHstListR.do?lsId={ids[1]}&chrClsCd=010202"))
     why = html_text(get(f"{LAW}/LSW/lsRvsRsnListP.do?lsId={ids[1]}&chrClsCd=010102&lsRvsGubun=all"))
     return (f"[연혁] (현재 시행 lsiSeq={seq[1] if seq else '?'})\n{hist[:900]}\n\n[개정이유 — 최근 순]\n{why[:4500]}\n\n"
-            "※ 조문 전체는 여기서 나오지 않습니다. 조문은 소관 부처 보도자료의 첨부 PDF 에서 확인하세요.")
+            "※ 조문은 여기서 나오지 않습니다. 검색에서 나온 law.go.kr/LSW/lsLinkCommonInfo.do?… 주소를 열거나, 소관 부처 보도자료의 첨부 PDF 에서 확인하세요.")
 
 
 def main() -> int:

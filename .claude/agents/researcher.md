@@ -25,6 +25,7 @@ python tools/fetch_source.py "주소"                      본문 + 첨부파일
 python tools/fetch_source.py "주소" --find 단어1 단어2    긴 자료에서 그 단어 주변만
 python tools/fetch_source.py --law 법령이름               연혁·시행일·개정이유
 ```
+- WebFetch 는 원문을 **요약해서** 돌려주므로 조건·예외가 빠질 수 있다. 금액·대상·기간·조건은 반드시 위 명령으로 원문 문장을 직접 읽고 적는다. WebFetch 는 정부 사이트가 아닌 곳이나 전체 흐름을 볼 때만 쓴다.
 - **한 번에 하나씩** 실행한다. 동시에 여러 개를 열면 정부 사이트가 연결을 끊는다.
 - 보도자료는 본문만 보지 말고 `첨부:` 로 나온 PDF·HWPX 도 연다. 세부 기준·부칙·표는 대부분 첨부에 있다.
 - 검색할 때 WebSearch 의 allowed_domains 에 mohw.go.kr, moel.go.kr, korea.kr 같은 공식 도메인을 넣으면 원문 주소를 빨리 찾는다.
