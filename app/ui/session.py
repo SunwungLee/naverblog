@@ -93,7 +93,7 @@ class ChatSession(QObject):
 
     # ---- 실행 -----------------------------------------------------
     def start(self, command: ClaudeCommand, display: str, prompt: str, attachments: list,
-              model: str, add_dirs: list[str]) -> str:
+              model: str) -> str:
         """실행 시작. 실패하면 오류 문구를 돌려준다."""
         msg = Message("user", display, attachments=[str(a.original) for a in attachments])
         self.conv.messages.append(msg)
@@ -101,7 +101,7 @@ class ChatSession(QObject):
         self.chat.begin_stream()
         try:
             self.runner.start(command, RunRequest(prompt=prompt, session_id=self.conv.session_id,
-                                                  model=model, add_dirs=add_dirs))
+                                                  model=model))
         except RuntimeError as e:
             self.starting = False
             self.chat.end_stream("(실행하지 못했습니다)")

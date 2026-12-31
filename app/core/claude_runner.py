@@ -7,15 +7,17 @@
 """
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from pathlib import Path
 
 from PyQt6.QtCore import QObject, QProcess, pyqtSignal
 
 from .auth import build_subscription_env
 from .cli_locator import ClaudeCommand
-from .paths import PROJECT_ROOT
+from .paths import GUARD_SCRIPT, GUARD_SETTINGS, PROJECT_ROOT
 from .stream_parser import StreamParser
 
 MAX_STDERR = 20_000
@@ -23,6 +25,19 @@ MAX_STDERR = 20_000
 # 프로젝트 설정의 허용 규칙이 무시되어 초안을 저장하지 못하므로, 실행할 때 직접 넘긴다.
 ALLOWED_TOOLS = ("WebSearch", "WebFetch", "Read(./**)", "Edit(./output/**)",
                  "Bash(python tools/fetch_source.py:*)", "Bash(python tools/check_post.py:*)")
+# 연결 키가 든 파일은 읽지 못하게 한다. 조사 중 연 웹페이지의 지시에 속아도 키가 새지 않게.
+DENIED_TOOLS = ("Read(./app/data/secrets.json)", "Read(./app/data/settings.json)",
+                "Grep", "PowerShell")
+
+
+def guard_settings() -> str:
+    """터미널 명령 검사(bash_guard.py)를 거는 설정 파일을 만들고 경로를 돌려준다. 검사가 실패하면 명령을 막는다."""
+    python = "python" if getattr(sys, "frozen", False) else Path(sys.executable).as_posix()
+    hook = {"type": "command", "command": f'"{python}" "{GUARD_SCRIPT.as_posix()}" || exit 2'}
+    GUARD_SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    GUARD_SETTINGS.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}},
+                                         ensure_ascii=False), encoding="utf-8")
+    return str(GUARD_SETTINGS)
 
 
 @dataclass
@@ -30,7 +45,6 @@ class RunRequest:
     prompt: str
     session_id: str = ""            # 이어서 대화할 Claude 세션 ID (없으면 새 세션)
     model: str = ""                 # 메인 대화 모델 (빈 값이면 Claude 기본값)
-    add_dirs: list[str] = field(default_factory=list)   # 프로젝트 밖 첨부 파일 폴더 (읽기 허용)
 
 
 @dataclass
@@ -47,13 +61,13 @@ class RunResult:
 def build_args(command: ClaudeCommand, req: RunRequest) -> list[str]:
     args = [*command.prefix_args, "-p",
             "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-            "--permission-mode", "default", "--allowedTools", ",".join(ALLOWED_TOOLS)]
+            "--permission-mode", "default", "--allowedTools", ",".join(ALLOWED_TOOLS),
+            "--disallowedTools", ",".join(DENIED_TOOLS),
+            "--settings", guard_settings()]
     if req.model:
         args += ["--model", req.model]
     if req.session_id:
         args += ["--resume", req.session_id]
-    for d in req.add_dirs:
-        args += ["--add-dir", d]
     return args
 
 

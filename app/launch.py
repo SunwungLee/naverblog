@@ -13,6 +13,8 @@ APP = Path(__file__).resolve().parent
 VENV = APP / ".venv"
 PYTHON = VENV / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 REQUIREMENTS = APP / "requirements.txt"
+SECRETS = APP / "data" / "secrets.json"
+SECRETS_SAMPLE = APP / "data" / "secrets.samples.json"
 STAMP = VENV / "installed.txt"      # 마지막으로 설치에 성공한 requirements.txt 의 해시
 
 
@@ -46,7 +48,14 @@ def prepare() -> str:
     return "설치하지 못했습니다. 인터넷 연결을 확인하고 다시 실행해 주세요. (위에 나온 오류를 알려 주시면 도와드릴 수 있어요)"
 
 
+def make_secrets() -> None:
+    """처음 실행이면 예시 파일로 빈 secrets.json 을 만든다. 이미 있으면 건드리지 않는다."""
+    if SECRETS_SAMPLE.exists() and not SECRETS.exists():
+        SECRETS.write_bytes(SECRETS_SAMPLE.read_bytes())
+
+
 def main() -> int:
+    make_secrets()
     problem = prepare()
     if problem:
         print("\n[문제] " + problem)

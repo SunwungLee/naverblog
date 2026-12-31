@@ -29,6 +29,11 @@ CONVERSATIONS_DIR = DATA_DIR / "conversations"
 # docx 처럼 Claude 가 직접 못 읽는 첨부를 텍스트로 바꿔 두는 곳 (프로젝트 안이라 읽기 권한이 이미 있다)
 ATTACH_CACHE_DIR = DATA_DIR / "attachments"
 SETTINGS_FILE = DATA_DIR / "settings.json"
+# 이 PC 에만 두는 값(시트 주소·연결 키·로그인 이메일). .gitignore 로 git 에서 빼고,
+# Claude 도 읽지 못하게 막는다. (claude_runner.DENIED_TOOLS, .claude/settings.json)
+SECRETS_FILE = DATA_DIR / "secrets.json"
+GUARD_SCRIPT = APP_DIR / "bash_guard.py"
+GUARD_SETTINGS = DATA_DIR / "claude-guard.json"
 
 TOOLS_DIR = PROJECT_ROOT / "tools"
 OUTPUT_DIR = PROJECT_ROOT / "output"

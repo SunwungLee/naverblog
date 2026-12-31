@@ -2,14 +2,18 @@
 
 블로그 자료용 형식만 받는다. Claude Code 의 Read 도구는 txt·md·csv·pdf·이미지를 직접 읽지만
 docx 는 못 읽으므로 텍스트 파일로 바꿔서 그 경로를 넘긴다.
+
+첨부한 파일은 app/data/attachments/ 로 복사해서 넘긴다. 원래 폴더의 읽기 권한은 주지 않는다.
+(폴더를 열어 주면 그 안의 다른 파일까지 읽힌다)
 """
 from __future__ import annotations
 
 import hashlib
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from .paths import ATTACH_CACHE_DIR, PROJECT_ROOT
+from .paths import ATTACH_CACHE_DIR
 
 SUPPORTED_EXTS = {".txt", ".md", ".csv", ".pdf", ".docx", ".png", ".jpg", ".jpeg"}
 MAX_BYTES = 30 * 1024 * 1024
@@ -23,12 +27,19 @@ class AttachmentError(Exception):
 @dataclass
 class Attachment:
     original: Path
-    prepared: Path      # Claude 에 넘길 경로 (docx 는 변환된 txt)
+    prepared: Path      # Claude 에 넘길 경로 (복사본. docx 는 변환된 txt)
     note: str = ""
 
 
 def is_supported(path: str | Path) -> bool:
     return Path(path).suffix.lower() in SUPPORTED_EXTS
+
+
+def _cache_dir(src: Path) -> Path:
+    """파일마다 따로 두는 폴더. 이름이 같은 파일이 서로 덮어쓰지 않게 한다."""
+    out = ATTACH_CACHE_DIR / hashlib.sha1(str(src).encode("utf-8")).hexdigest()[:8]
+    out.mkdir(parents=True, exist_ok=True)
+    return out
 
 
 def _docx_to_text(src: Path) -> Path:
@@ -45,9 +56,7 @@ def _docx_to_text(src: Path) -> Path:
         parts.append("")
         for row in table.rows:
             parts.append(" | ".join(cell.text.strip() for cell in row.cells))
-    digest = hashlib.sha1(str(src).encode("utf-8")).hexdigest()[:8]
-    out = ATTACH_CACHE_DIR / f"{src.stem}_{digest}.txt"
-    ATTACH_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    out = _cache_dir(src) / f"{src.stem}.txt"
     out.write_text("\n".join(parts), encoding="utf-8")
     return out
 
@@ -62,7 +71,12 @@ def prepare_attachment(path: str | Path) -> Attachment:
         raise AttachmentError(f"파일이 너무 큽니다 (30MB 초과): {src.name}")
     if src.suffix.lower() == ".docx":
         return Attachment(src, _docx_to_text(src), f"원본 {src.name} 을 텍스트로 변환함")
-    return Attachment(src, src)
+    try:
+        copied = _cache_dir(src) / src.name
+        shutil.copyfile(src, copied)
+    except OSError as e:
+        raise AttachmentError(f"첨부 파일을 복사하지 못했습니다: {src.name} ({e})") from e
+    return Attachment(src, copied)
 
 
 def build_prompt(text: str, attachments: list[Attachment]) -> str:
@@ -72,13 +86,3 @@ def build_prompt(text: str, attachments: list[Attachment]) -> str:
     for a in attachments:
         lines.append(f"- {a.prepared}" + (f" ({a.note})" if a.note else ""))
     return "\n".join(lines)
-
-
-def extra_dirs(attachments: list[Attachment]) -> list[str]:
-    """프로젝트 밖에 있는 첨부 파일 폴더 → `--add-dir` 로 읽기 허용."""
-    dirs: list[str] = []
-    for a in attachments:
-        parent = a.prepared.parent
-        if not parent.is_relative_to(PROJECT_ROOT) and str(parent) not in dirs:
-            dirs.append(str(parent))
-    return dirs

@@ -8,7 +8,10 @@ secrets/
 
 # GUI 앱 (가상환경, 대화·설정 데이터, 빌드 결과)
 app/.venv/
-app/data/
+app/data/*
+!app/data/secrets.samples.json
+# 시트 주소·연결 키·이메일. 어디에 두든 올리지 않는다
+secrets.json
 app/build/
 블로그도우미.exe
 __pycache__/

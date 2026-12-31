@@ -26,7 +26,7 @@ def _part(t: str, sample: str) -> str:
 def _inline(s: str, mark: str) -> str:
     s = re.sub(r"\s*\[\d+\]", "", s)  # 출처 번호
     s = html.escape(s, quote=False)
-    s = LINK.sub(lambda m: f'<a href="{m[2]}">{m[1]}</a>', s)
+    s = LINK.sub(lambda m: f'<a href="{m[2].replace(chr(34), "%22")}">{m[1]}</a>', s)  # 주소가 href 밖으로 나가지 않게
     s = MARK.sub(lambda m: mark.format(m[0]), s)
     return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
 

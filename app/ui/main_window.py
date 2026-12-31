@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QLabe
                              QStackedWidget, QVBoxLayout, QWidget)
 
 from core import post
-from core.attachments import AttachmentError, build_prompt, extra_dirs, prepare_attachment
+from core.attachments import AttachmentError, build_prompt, prepare_attachment
 from core.auth import AuthChecker, AuthStatus
 from core.blogs import list_blogs, score_command, title_command, write_command
 from core.claude_runner import RunResult
@@ -271,7 +271,7 @@ class MainWindow(QMainWindow):
         files = attachments or []
 
         def start() -> None:
-            err = s.start(command, display, prompt, files, self.settings.chat_model, extra_dirs(files))
+            err = s.start(command, display, prompt, files, self.settings.chat_model)
             if err:
                 QMessageBox.warning(self, "실행 실패", err)
 

@@ -12,7 +12,9 @@
     "deny": [
       "Read(./.env)",
       "Read(./.env.*)",
-      "Read(./secrets/**)"
+      "Read(./secrets/**)",
+      "Read(./app/data/secrets.json)",
+      "Read(./app/data/settings.json)"
     ]
   },
   "hooks": {

@@ -19,7 +19,7 @@ tools/                 (원문 읽기, 점검·최종본 만들기, 보관용 �
 templates/             (naver-post.html v2 + naver-post.md)
 output/.gitkeep
 .claude/               (settings.json, hooks, commands, rules, agents, skills 전부)
-app/                   (PC 앱. .venv/ 와 data/ 는 빼고 복사 → 새 PC 에서 run_app.bat 이 설치)
+app/                   (PC 앱. .venv/ 와 data/ 는 빼고 복사. data/secrets.samples.json 만 함께 → 새 PC 에서 run_app.bat 이 설치)
 ```
 
 > `.claude` 는 숨김 폴더처럼 보일 수 있다. 탐색기에서 빠뜨리지 않도록 주의.
