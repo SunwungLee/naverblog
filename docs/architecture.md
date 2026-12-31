@@ -19,7 +19,7 @@
 │   └── 06-좋은글예시/        ← 사용자가 통과시킨 글 (블로그이름-형식.md). 말투 기준
 ├── tools/                    ← fetch_source.py (공식 원문 읽기), check_post.py (실측·최종본 비교)
 ├── templates/
-│   ├── naver-post.html       ← 06-final.html 템플릿 (복사 도우미 버튼 + 본문 부품)
+│   ├── naver-post.html       ← 최종본 템플릿 (tools/build_post.py 가 채운다)
 │   └── naver-post.md         ← 템플릿 채우는 규칙
 ├── output/                   ← 글 하나당 폴더 하나 (YYYY-MM-DD-주제/)
 ├── research/                 ← (GUI 조사 모드) research-library.xlsx (블로그별 시트, 앱만 씀) + <시트>/<조사 ID>/ 조사 파일
@@ -103,7 +103,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     A["01~04"] --> B["01-공통지침.md + 05-글쓰기지침.md<br/>seo-review 스킬<br/>checklist.md"] --> C{"합격?"}
-    C -- 예 --> D["05-review.md<br/>최종 제목 확정<br/>글 제목.html<br/>(templates/naver-post.md)"]
+    C -- 예 --> D["05-review.md<br/>최종 제목 확정<br/>글 제목.html<br/>(check_post.py --finish)"]
     C -- 아니오 --> E["05-review.md<br/>수정 요청 → 4단계<br/>기존 06 에 ⚠️ 경고 줄"]
 ```
 

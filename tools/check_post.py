@@ -1,7 +1,8 @@
 """글 폴더를 기계적으로 점검한다. 글자 수·키워드·표시 개수를 실제로 세고, 최종본이 템플릿·초안과 같은지 본다.
 
-사용법: python tools/check_post.py output/YYYY-MM-DD-주제 --keyword "핵심 키워드" [--finish]
-  --finish: ❌ 가 없으면 06-final.html 을 "글 제목.html" 로 바꾼다. (예전 제목의 최종본은 지운다)
+사용법: python tools/check_post.py output/YYYY-MM-DD-주제 --keyword "핵심 키워드" [--finish | --stale "이유"]
+  --finish: 초안에 ❌ 가 없으면 최종본 "글 제목.html" 을 만들고 다시 점검한다. (예전 최종본은 지운다. AI 가 HTML 을 쓰지 않는다)
+  --stale: 이미 있는 최종본 맨 위에 "이전 버전입니다" 경고를 단다.
 끝 코드: 0 = 문제 없음, 1 = 고칠 것 있음 (⚠️ 는 참고, ❌ 는 고쳐야 함)
 """
 from __future__ import annotations
@@ -11,6 +12,8 @@ import html
 import re
 import sys
 from pathlib import Path
+
+from build_post import LINK, build, mark_stale
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = ROOT / "templates" / "naver-post.html"
@@ -23,7 +26,7 @@ def read(p: Path) -> str:
 
 
 def draft_body(text: str) -> str:
-    return re.split(r"\n---\s*\n", text)[0]
+    return LINK.sub(r"\1", re.split(r"\n---\s*\n", text)[0])  # 링크는 보이는 글자만 센다
 
 
 def squash(s: str) -> str:
@@ -154,17 +157,26 @@ def main() -> int:
     ap.add_argument("folder")
     ap.add_argument("--keyword", default="")
     ap.add_argument("--finish", action="store_true")
+    ap.add_argument("--stale", default="")
     a = ap.parse_args()
     d = Path(a.folder)
     if not (d / "04-draft.md").exists():
         print("❌ 04-draft.md 가 없습니다.")
         return 1
+    if a.stale:
+        final = find_final(d)
+        if final:
+            mark_stale(final, a.stale)
+        print(f"경고를 달았습니다: {final}" if final else "최종본이 없어 경고를 달지 않았습니다.")
+        return 0
     body = draft_body(read(d / "04-draft.md"))
     blog, memo = d / "00-blog.md", d / "00-memo.md"
     m = re.search(r"^형식: *([^\s(]+)", read(blog), re.M) if blog.exists() else None
     kind = m[1] if m else ""
     paid = memo.exists() and is_paid(read(memo))
     bad = check_draft(body, a.keyword, kind, paid)
+    if a.finish and not any(b.startswith("❌") for b in bad):
+        build(d)
     final = find_final(d)
     if final:
         f = check_final(read(final), body)
@@ -175,7 +187,7 @@ def main() -> int:
     if a.finish and final and not failed:
         print(f"\n최종본 파일: {finish(d, final)}")
     elif a.finish:
-        print("\n최종본 파일 이름을 바꾸지 않았습니다. (❌ 를 고치거나 06-final.html 을 먼저 만드세요)")
+        print("\n최종본을 완성하지 않았습니다. (초안의 ❌ 를 고치고 다시 실행하세요)")
     return 1 if failed else 0
 
 
