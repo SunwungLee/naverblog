@@ -10,7 +10,7 @@ import shutil
 from datetime import date
 from pathlib import Path
 
-from .blog_output import FINAL_FILE
+from .blog_output import find_final
 from .paths import OUTPUT_DIR, PROJECT_ROOT
 from .research_result import BLOG_FILE, RESEARCH_FILE, rel
 from .research_store import POST_DONE, POST_WRITING, ResearchRecord
@@ -115,8 +115,8 @@ def selected_title(folder: Path) -> str:
 
 def post_progress(folder: Path) -> dict[str, str]:
     """엑셀 '글 상태'·'선택 제목' 칸에 넣을 값."""
-    final = folder / FINAL_FILE
-    done = final.exists() and OUTDATED_MARK not in final.read_text(encoding="utf-8", errors="replace")[:20000]
+    final = find_final(folder)
+    done = final is not None and OUTDATED_MARK not in final.read_text(encoding="utf-8", errors="replace")[:20000]
     values = {"post_status": POST_DONE if done else POST_WRITING}
     title = selected_title(folder)
     if title:

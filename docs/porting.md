@@ -30,8 +30,8 @@ app/                   (GUI 앱. .venv/ 와 data/ 는 빼고 복사 → 새 PC �
 3. `/agents` → researcher, title-writer, planner, blog-writer, reviewer 5개
 4. `/` 입력 → `blog`, `blog-step` 명령이 목록에 보이는지
 5. `/permissions` → `.env` 차단 규칙이 보이는지
-6. 짧은 주제로 1편 돌려 `output/날짜-주제/` 에 01~06 파일이 생기는지 (최종본은 `06-final.html`, 첫 줄 다음에 `<!-- naver-post-template v2 -->`)
-7. `06-final.html` 더블클릭 → 섹션별 [소제목 복사](네이버 소제목 서식)·[본문 복사] → 네이버 에디터에 붙여넣어 소제목·표가 유지되는지
+6. 짧은 주제로 1편 돌려 `output/날짜-주제/` 에 01~06 파일이 생기는지 (최종본은 `글 제목.html`, 첫 줄 다음에 `<!-- naver-post-template v2 -->`)
+7. `글 제목.html` 더블클릭 → 섹션별 [소제목 복사](네이버 소제목 서식)·[본문 복사] → 네이버 에디터에 붙여넣어 소제목·표가 유지되는지
 
 ## 3. 환경에 따라 바꿀 수 있는 것
 

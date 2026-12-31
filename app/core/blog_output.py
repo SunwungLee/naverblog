@@ -5,7 +5,12 @@ from pathlib import Path
 
 from .paths import OUTPUT_DIR
 
-FINAL_FILE = "06-final.html"
+FINAL_FILE = "06-final.html"  # 만드는 중의 이름. 통과하면 "글 제목.html" 로 바뀐다
+
+
+def find_final(folder: Path) -> Path | None:
+    """최종본 (제목이 붙은 html. 예전 글은 06-final.html)."""
+    return max(folder.glob("*.html"), key=lambda p: p.stat().st_mtime, default=None)
 
 
 def list_post_folders() -> list[Path]:

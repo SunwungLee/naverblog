@@ -1,11 +1,13 @@
 """글 폴더를 기계적으로 점검한다. 글자 수·키워드·표시 개수를 실제로 세고, 최종본이 템플릿·초안과 같은지 본다.
 
-사용법: python tools/check_post.py output/YYYY-MM-DD-주제 --keyword "핵심 키워드"
+사용법: python tools/check_post.py output/YYYY-MM-DD-주제 --keyword "핵심 키워드" [--finish]
+  --finish: ❌ 가 없으면 06-final.html 을 "글 제목.html" 로 바꾼다. (예전 제목의 최종본은 지운다)
 끝 코드: 0 = 문제 없음, 1 = 고칠 것 있음 (⚠️ 는 참고, ❌ 는 고쳐야 함)
 """
 from __future__ import annotations
 
 import argparse
+import html
 import re
 import sys
 from pathlib import Path
@@ -115,12 +117,31 @@ def check_final(final: str, body: str) -> list[str]:
     return bad
 
 
+def find_final(d: Path) -> Path | None:
+    """방금 만든 06-final.html, 없으면 제목이 붙은 최종본."""
+    if (d / "06-final.html").exists():
+        return d / "06-final.html"
+    done = [p for p in d.glob("*.html") if "naver-post-template" in read(p)[:400]]
+    return max(done, key=lambda p: p.stat().st_mtime, default=None)
+
+
+def finish(d: Path, final: Path) -> Path:
+    title = html.unescape(re.search(r'id="title">([^<]*)<', read(final))[1])
+    name = re.sub(r"\s+", " ", re.sub(r'[*?"<>]', "", re.sub(r"[\\/:|]", " ", title))).strip(" .")[:60].strip() or "최종본"
+    target = d / f"{name}.html"
+    for old in d.glob("*.html"):
+        if old not in (final, target) and "naver-post-template" in read(old)[:400]:
+            old.unlink()
+    return final.replace(target)
+
+
 def main() -> int:
     for s in (sys.stdout, sys.stderr):
         s.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("folder")
     ap.add_argument("--keyword", default="")
+    ap.add_argument("--finish", action="store_true")
     a = ap.parse_args()
     d = Path(a.folder)
     if not (d / "04-draft.md").exists():
@@ -132,13 +153,18 @@ def main() -> int:
     m = re.search(r"^(?:\d\.\s*)?구매 방식[^\n]*?:\s*(.+)$", read(memo), re.M) if memo.exists() else None
     paid = bool(m and re.search(r"제휴|협찬", m[1]))
     bad = check_draft(body, a.keyword, review, paid)
-    final = d / "06-final.html"
-    if final.exists():
+    final = find_final(d)
+    if final:
         f = check_final(read(final), body)
         print("- 최종본: " + ("템플릿·초안과 일치" if not f else f"문제 {len(f)}개"))
         bad += f
     print("\n## 고칠 것\n" + ("\n".join(f"- {b}" for b in bad) if bad else "- 없음"))
-    return 1 if any(b.startswith("❌") for b in bad) else 0
+    failed = any(b.startswith("❌") for b in bad)
+    if a.finish and final and not failed:
+        print(f"\n최종본 파일: {finish(d, final)}")
+    elif a.finish:
+        print("\n최종본 파일 이름을 바꾸지 않았습니다. (❌ 를 고치거나 06-final.html 을 먼저 만드세요)")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

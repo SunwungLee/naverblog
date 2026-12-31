@@ -60,7 +60,7 @@ flowchart LR
     P3 --> W4["4 blog-writer<br/>본문"]
     W4 --> V5{"5 reviewer<br/>80점 이상 +<br/>사실 오류 0?"}
     V5 -- 불합격 --> W4
-    V5 -- "합격" --> F["06-final.html<br/>완료 보고"]
+    V5 -- "합격" --> F["글 제목.html<br/>완료 보고"]
     V5 -- "2회 수정 후에도 불합격" --> H["사용자 판단 요청"]
     F --> M["사람이 경험·사진 채우고<br/>직접 발행"]
 ```
@@ -103,7 +103,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     A["01~04"] --> B["01-공통지침.md + 05-글쓰기지침.md<br/>seo-review 스킬<br/>checklist.md"] --> C{"합격?"}
-    C -- 예 --> D["05-review.md<br/>최종 제목 확정<br/>06-final.html<br/>(templates/naver-post.md)"]
+    C -- 예 --> D["05-review.md<br/>최종 제목 확정<br/>글 제목.html<br/>(templates/naver-post.md)"]
     C -- 아니오 --> E["05-review.md<br/>수정 요청 → 4단계<br/>기존 06 에 ⚠️ 경고 줄"]
 ```
 
@@ -115,7 +115,7 @@ flowchart LR
     B -- 제목 --> S3["2 → 3 → 4 → 5"]
     B -- "목차·빠진 내용" --> S2["3 → 4 → 5"]
     B -- "근거 부족" --> S1["1 → 2 → 3 → 4 → 5"]
-    S1 & S2 & S3 & S4 --> Z["요청 문장을 그대로 전달<br/>06-final.html 갱신"]
+    S1 & S2 & S3 & S4 --> Z["요청 문장을 그대로 전달<br/>최종본 갱신"]
     Z --> P["같은 요청 2회 이상이면<br/>prompts 수정 제안만"]
 ```
 

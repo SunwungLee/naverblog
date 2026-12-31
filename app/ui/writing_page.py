@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QHBoxLayout, 
                              QListWidgetItem, QMessageBox, QSplitter, QStackedWidget, QTextBrowser,
                              QVBoxLayout, QWidget)
 
-from core.blog_output import FINAL_FILE, list_files, list_post_folders
+from core.blog_output import FINAL_FILE, find_final, list_files, list_post_folders
 from core.paths import OUTPUT_DIR, PROJECT_ROOT
 from core.research_store import POST_DONE, STATUS_RERESEARCH, ResearchRecord, StoreError, sheet_name
 from core.writing import research_path, stale_reason
@@ -536,7 +536,7 @@ class SidePanel(Card):
         self.folder_combo.blockSignals(True)
         self.folder_combo.clear()
         for folder in list_post_folders():
-            done = (folder / FINAL_FILE).exists()
+            done = find_final(folder) is not None
             self.folder_combo.addItem(f"{'✅' if done else '✍️'}  {folder.name}", str(folder))
             if current and folder == current:
                 self.folder_combo.setCurrentIndex(self.folder_combo.count() - 1)
@@ -570,10 +570,10 @@ class SidePanel(Card):
     def _show_files(self) -> None:
         self.files.clear()
         folder = self.current_folder()
-        self.final_btn.setEnabled(bool(folder and (folder / FINAL_FILE).exists()))
+        self.final_btn.setEnabled(bool(folder and folder.is_dir() and find_final(folder)))
         if folder and folder.is_dir():
             for f in list_files(folder):
-                label = FILE_LABELS.get(f.name)
+                label = FILE_LABELS.get(FINAL_FILE if f.suffix == ".html" else f.name)
                 item = QListWidgetItem(f"{label}\n{f.name}" if label else f.name)
                 item.setData(Qt.ItemDataRole.UserRole, str(f))
                 item.setToolTip(str(f))
@@ -582,8 +582,9 @@ class SidePanel(Card):
 
     def _open_final(self) -> None:
         folder = self.current_folder()
-        if folder and (folder / FINAL_FILE).exists():
-            open_path(self, folder / FINAL_FILE)
+        final = find_final(folder) if folder and folder.is_dir() else None
+        if final:
+            open_path(self, final)
         elif folder:
             QMessageBox.information(self, "최종본 없음", f"{folder.name} 에 아직 최종본이 없습니다.\n검토(5단계)를 통과하면 만들어집니다.")
 
