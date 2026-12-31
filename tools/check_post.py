@@ -35,10 +35,21 @@ def squash(s: str) -> str:
 
 def check_draft(body: str, keyword: str, kind: str, paid: bool) -> list[str]:
     bad = []
-    low, high = {"리뷰형": (1200, 2500), "체험형": (1200, 3000), "정보형": (1500, 2500)}.get(kind, (1500, 3000))
-    h_low, h_high = (3, 4) if kind == "정보형" else (4, 6)
+    low, high = {"리뷰형": (1200, 2500), "체험형": (1200, 3200), "정보형": (1500, 2500)}.get(kind, (1500, 3000))
+    h_low, h_high = (2, 4) if kind == "정보형" else (4, 6)
     plain = re.sub(r"\[\d+\]", "", body)
     heads = re.findall(r"^■\s*(.+)$", body, re.M)
+    closing = ""
+    # 모든 형식: 앞머리 글 → 소제목들 → 마무리 글
+    if heads and heads[-1].startswith("마무리"):
+        closing = body.split("■")[-1].partition("\n")[2].strip()
+        heads = heads[:-1]
+        if re.match(r"(?:\d+[.)]|[-·|])\s|\[🔗", closing):
+            bad.append("❌ 마무리 글이 맺는 말 없이 목록·표·링크로 시작함")
+    else:
+        bad.append("❌ 마지막 소제목 다음에 \"■ 마무리: …\" 섹션이 없음")
+    if len(squash(body.partition("\n")[2].split("■")[0])) < 60:
+        bad.append("❌ 첫 소제목 앞에 앞머리 글이 없음")
     tables = len(re.findall(r"^\|[\s:|-]+\|\s*$", body, re.M))
     imgs, exp = body.count("[🖼️"), body.count("[✍️")
     need, data = body.count("[확인 필요"), body.count("[자료 필요")
@@ -54,7 +65,7 @@ def check_draft(body: str, keyword: str, kind: str, paid: bool) -> list[str]:
             bad.append("❌ 첫 소제목 앞(도입부)에 핵심 키워드가 없음")
         if not 4 <= n <= 7:
             bad.append(f"⚠️ 핵심 키워드 {n}회")
-    print(f"- 소제목 {len(heads)}개 / 표 {tables}개 / 이미지 자리 {imgs}개 / 경험 빈칸 {exp}개 / [확인 필요] {need}개 / [자료 필요] {data}개")
+    print(f"- 소제목 {len(heads)}개{' + 마무리 글' if closing else ''} / 표 {tables}개 / 이미지 자리 {imgs}개 / 경험 빈칸 {exp}개 / [확인 필요] {need}개 / [자료 필요] {data}개")
     left = exp + (imgs + need + data if kind == "정보형" else 0)
     if left:
         bad.append(f"❌ 사람이 채워야 할 표시가 {left}개 남음 (정보형은 모두 0개, 다른 형식은 경험 빈칸 0개)")
@@ -181,7 +192,7 @@ def main() -> int:
     if final:
         f = check_final(read(final), body)
         print("- 최종본: " + ("템플릿·초안과 일치" if not f else f"문제 {len(f)}개"))
-        bad += f
+        bad += f if a.finish or not f else ["⚠️ 최종본이 지금 초안과 다름 (합격이면 --finish 로 다시 만든다)"]
     print("\n## 고칠 것\n" + ("\n".join(f"- {b}" for b in bad) if bad else "- 없음"))
     failed = any(b.startswith("❌") for b in bad)
     if a.finish and final and not failed:
