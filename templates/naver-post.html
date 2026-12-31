@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<!-- naver-post-template v2 -->
+<!--
+  ★ 고정 포맷: 이 파일의 {{ }} 밖 내용(head, style, 복사 도우미, script)은 매번 그대로 복사한다. 수정·재작성·생략 금지.
+  ★ 포맷 변경은 사용자가 요청할 때만 이 템플릿 파일을 고치고, 버전(v2 → v3)을 올린다.
+  06-final.html 템플릿. reviewer 가 {{ }} 부분만 채운다.
+  - 복사 도우미(맨 위 회색 상자)와 섹션별 복사 버튼은 본문 복사에 포함되지 않는다. (버튼은 script 가 자동으로 만든다)
+  - {{섹션들}} 자리에 아래 "섹션 부품" 을 글 순서대로 반복해서 넣는다.
+  - 섹션 본문(.sec-body) 안에서는 style 속성(인라인)만 쓴다. 네이버 에디터는 class/CSS 를 버린다.
+  - 참고 자료 목록은 넣지 않는다. 꼭 필요한 링크만 문장 안에 녹여 쓴다. (아래 "문장 속 링크")
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>{{제목}}</title>
+<style>
+  body { font-family: 'Malgun Gothic', sans-serif; max-width: 760px; margin: 0 auto; padding: 0 16px 60px; color: #222; }
+  .bar { position: sticky; top: 0; background: #eef3f8; border: 1px solid #c9d6e3; border-radius: 8px; padding: 12px 14px; margin: 16px 0; z-index: 1; }
+  .bar button, .sec-tools button { font-size: 15px; padding: 8px 14px; margin: 6px 6px 6px 0; border: 1px solid #03c75a; background: #03c75a; color: #fff; border-radius: 6px; cursor: pointer; }
+  .sec-tools button.h { background: #fff; color: #03a94e; }
+  .bar .meta { font-size: 14px; margin-top: 6px; }
+  .bar .help { font-size: 13px; color: #555; }
+  #msg { font-weight: bold; color: #03a94e; margin-left: 6px; }
+  #content { border: 1px dashed #bbb; padding: 20px; }
+  .sec { border-top: 1px dashed #ddd; padding-top: 8px; margin-top: 8px; }
+  .sec:first-child { border-top: 0; margin-top: 0; }
+  .sec-tools { font-size: 13px; color: #888; }
+  .sec-title { font-size: 20px; font-weight: bold; margin: 12px 0; }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <b>📋 네이버 복사 도우미</b> <span class="help">버튼을 누르고 네이버 에디터에서 Ctrl+V</span><br>
+  <button onclick="copyEl('title')">① 제목 복사</button>
+  <button onclick="copyAll()">② 본문 전체 복사</button>
+  <button onclick="copyEl('tags')">③ 태그 복사</button>
+  <span id="msg"></span>
+  <div class="meta">제목: <span id="title">{{제목}}</span></div>
+  <div class="meta">태그: <span id="tags">{{#태그1 #태그2 ... 5~10개}}</span></div>
+  <div class="help">소제목까지 살리려면 아래 섹션 버튼을 위에서부터 차례로 쓰세요: [소제목 복사] → 네이버에서 문단 서식을 <b>소제목</b>으로 바꾸고 Ctrl+V → [본문 복사] → 서식을 <b>본문</b>으로 바꾸고 Ctrl+V</div>
+  <div class="help">노란 표시는 발행 전에 직접 채우거나 지우세요.</div>
+</div>
+
+<div id="content">
+{{섹션들}}
+</div>
+
+<!--
+================ 섹션 부품 (글 순서대로 반복) ================
+
+도입부 (소제목 없는 첫 섹션):
+<div class="sec">
+  <div class="sec-body">
+    (본문 부품들)
+  </div>
+</div>
+
+소제목이 있는 섹션 (소제목 1개 = 섹션 1개):
+<div class="sec">
+  <div class="sec-title">소제목 글자만 (■ 기호·태그 없이)</div>
+  <div class="sec-body">
+    (본문 부품들)
+  </div>
+</div>
+
+================ 본문 부품 (.sec-body 안에서만) ================
+
+문단:
+<p style="font-size:16px;line-height:1.8;margin:0 0 16px;">문장</p>
+
+목록 (ul/ol 대신 문단으로):
+<p style="font-size:16px;line-height:1.8;margin:0 0 4px;">· 항목</p>
+
+강조:
+<b>굵게</b>
+
+문장 속 링크 (꼭 필요한 공식 안내 페이지만, 글 전체 1~3개):
+<a href="https://www.hometax.go.kr">국세청 홈택스</a>
+
+표:
+<table style="border-collapse:collapse;width:100%;margin:8px 0 20px;font-size:15px;">
+  <tr>
+    <th style="border:1px solid #bbb;background:#f2f4f6;padding:8px;">제목칸</th>
+    <th style="border:1px solid #bbb;background:#f2f4f6;padding:8px;">제목칸</th>
+  </tr>
+  <tr>
+    <td style="border:1px solid #bbb;padding:8px;text-align:center;">값</td>
+    <td style="border:1px solid #bbb;padding:8px;text-align:center;">값</td>
+  </tr>
+</table>
+
+사람이 채울 표시 (노란 배경):
+<span style="background:#fff3a3;">[✍️ 직접 경험 추가: 설명]</span>
+<span style="background:#fff3a3;">[🖼️ 이미지: 설명]</span>
+<span style="background:#fff3a3;">[확인 필요]</span>
+<span style="background:#fff3a3;">[자료 필요]</span>
+
+불합격 경고 (reviewer 가 이전 버전에 다는 줄, .bar 바로 위에):
+<p style="background:#ffe0e0;padding:12px;font-weight:bold;">⚠️ 이전 버전입니다. 최신 검토 불합격 — 발행하지 마세요.</p>
+=========================================================
+-->
+
+<script>
+function showMsg(ok, name) {
+  document.getElementById('msg').textContent = ok
+    ? '✅ ' + name + ' 복사 완료! 네이버에 Ctrl+V'
+    : '⚠️ 복사 실패: 해당 부분을 마우스로 드래그해 Ctrl+C 하세요';
+}
+function copyNode(el) {
+  var range = document.createRange();
+  range.selectNodeContents(el);
+  var sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  var ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) {}
+  sel.removeAllRanges();
+  return ok;
+}
+function copyText(text) {
+  var ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  var ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(ta);
+  return ok;
+}
+function copyEl(id) {
+  var names = { title: '제목', tags: '태그' };
+  showMsg(copyText(document.getElementById(id).textContent.trim()), names[id]);
+}
+function copyAll() {
+  var box = document.createElement('div');
+  box.style.position = 'fixed';
+  box.style.left = '-9999px';
+  var secs = document.querySelectorAll('#content .sec');
+  for (var i = 0; i < secs.length; i++) {
+    var t = secs[i].querySelector('.sec-title');
+    var b = secs[i].querySelector('.sec-body');
+    if (t) {
+      var h = document.createElement('p');
+      h.setAttribute('style', 'font-size:20px;font-weight:bold;margin:36px 0 12px;');
+      h.textContent = '■ ' + t.textContent.trim();
+      box.appendChild(h);
+    }
+    if (b) box.insertAdjacentHTML('beforeend', b.innerHTML);
+  }
+  document.body.appendChild(box);
+  var ok = copyNode(box);
+  document.body.removeChild(box);
+  showMsg(ok, '본문 전체');
+}
+function addSectionTools() {
+  var secs = document.querySelectorAll('#content .sec');
+  var n = 0;
+  for (var i = 0; i < secs.length; i++) {
+    (function (sec) {
+      var t = sec.querySelector('.sec-title');
+      var b = sec.querySelector('.sec-body');
+      var label = t ? '섹션 ' + (++n) : '도입부';
+      var tools = document.createElement('div');
+      tools.className = 'sec-tools';
+      tools.appendChild(document.createTextNode(label + ' '));
+      if (t) {
+        var bt = document.createElement('button');
+        bt.className = 'h';
+        bt.textContent = '소제목 복사';
+        bt.onclick = function () { showMsg(copyText(t.textContent.trim()), label + ' 소제목'); };
+        tools.appendChild(bt);
+      }
+      if (b) {
+        var bb = document.createElement('button');
+        bb.textContent = '본문 복사';
+        bb.onclick = function () { showMsg(copyNode(b), label + ' 본문'); };
+        tools.appendChild(bb);
+      }
+      sec.insertBefore(tools, sec.firstChild);
+    })(secs[i]);
+  }
+}
+addSectionTools();
+</script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+# 이식(다른 곳으로 옮기기) 체크리스트
+
+## 0. 배포 패키지
+- 2026-12-04 기준 패키지: `naver-blog-automation-2026-12-04.zip` (프로젝트 폴더 바깥, `Documents` 에 생성)
+- 포함: 아래 1번 전체
+- 압축은 UTF-8 파일명으로 만들었다 (한글 폴더명 보존). 풀 때 Windows 기본 압축 풀기 또는 7-Zip 사용.
+
+## 1. 복사할 것
+
+```
+README.md              ← 새 PC 시작 안내
+CLAUDE.md
+사용법.md
+수정가이드.md
+.gitignore
+docs/
+prompts/               (01-공통지침.md, 02-블로그/, 03-글형식/, 04-조사지침.md, 05-글쓰기지침.md)
+templates/             (naver-post.html v2 + naver-post.md)
+output/.gitkeep
+.claude/               (settings.json, hooks, commands, rules, agents, skills 전부)
+app/                   (GUI 앱. .venv/ 와 data/ 는 빼고 복사 → 새 PC 에서 app/README.md 대로 설치)
+```
+
+> `.claude` 는 숨김 폴더처럼 보일 수 있다. 탐색기에서 빠뜨리지 않도록 주의.
+
+## 2. 옮긴 뒤 확인
+
+1. 새 위치에서 `claude` 실행 (반드시 프로젝트 루트에서)
+2. `/memory` → CLAUDE.md 가 보이는지
+3. `/agents` → researcher, title-writer, planner, blog-writer, reviewer 5개
+4. `/` 입력 → `blog`, `blog-step` 명령이 목록에 보이는지
+5. `/permissions` → `.env` 차단 규칙이 보이는지
+6. 짧은 주제로 1편 돌려 `output/날짜-주제/` 에 01~06 파일이 생기는지 (최종본은 `06-final.html`, 첫 줄 다음에 `<!-- naver-post-template v2 -->`)
+7. `06-final.html` 더블클릭 → 섹션별 [소제목 복사](네이버 소제목 서식)·[본문 복사] → 네이버 에디터에 붙여넣어 소제목·표가 유지되는지
+
+## 3. 환경에 따라 바꿀 수 있는 것
+
+| 항목 | 위치 | 비고 |
+|---|---|---|
+| 블로그 정보·말투 | `prompts/01-공통지침.md` | 새 블로그에 맞게 |
+| 후킹 유형 26개 | `.claude/skills/title-generation/hook-types.md` | 원본 목록으로 교체 권장 |
+| 검토 배점·합격선 | 배점: `.claude/skills/seo-review/checklist.md` / 합격선: `prompts/05-글쓰기지침.md` 의 `## 검토` | 합격선은 이 한 곳에서만 관리 |
+| 권한 | `.claude/settings.json` | 팀 공유 시 그대로, 개인 설정은 `settings.local.json` |
+| git 사용 시 | `.gitignore` 에 `.env`, `.claude/settings.local.json` 추가 | `output/` 을 공유할지 결정 |
+
+## 4. 주의
+
+- 파일 안에 절대 경로가 없어야 한다. (현재 프로젝트 파일은 모두 상대 경로 기준)
+- 파일 인코딩은 UTF-8 유지 (한글 깨짐 방지)
