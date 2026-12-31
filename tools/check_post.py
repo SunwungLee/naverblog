@@ -28,15 +28,16 @@ def squash(s: str) -> str:
     return re.sub(r"[\s·■#*|\-]|\[\d+\]", "", re.sub(r"<[^>]+>", "", s))
 
 
-def check_draft(body: str, keyword: str) -> list[str]:
+def check_draft(body: str, keyword: str, review: bool, paid: bool) -> list[str]:
     bad = []
+    low, high = (1200, 2500) if review else (1500, 3000)
     plain = re.sub(r"\[\d+\]", "", body)
     heads = re.findall(r"^■\s*(.+)$", body, re.M)
     tables = len(re.findall(r"^\|[\s:|-]+\|\s*$", body, re.M))
     imgs, exp = body.count("[🖼️"), body.count("[✍️")
     need, data = body.count("[확인 필요"), body.count("[자료 필요")
     print("## 측정값 (스크립트로 셈)")
-    print(f"- 글자 수(공백 포함): {len(plain):,} (기준 1,500~3,000)")
+    print(f"- 글자 수(공백 포함): {len(plain):,} (기준 {low:,}~{high:,})")
     if keyword:
         n = plain.count(keyword)
         print(f"- 핵심 키워드 \"{keyword}\": {n}회 (제목 포함, 기준 4~7)")
@@ -48,8 +49,18 @@ def check_draft(body: str, keyword: str) -> list[str]:
         if not 4 <= n <= 7:
             bad.append(f"⚠️ 핵심 키워드 {n}회")
     print(f"- 소제목 {len(heads)}개 / 표 {tables}개 / 이미지 자리 {imgs}개 / 경험 빈칸 {exp}개 / [확인 필요] {need}개 / [자료 필요] {data}개")
-    if not 1500 <= len(plain) <= 3000:
+    if not low <= len(plain) <= high:
         bad.append(f"⚠️ 글자 수 {len(plain):,}")
+    links = body.count("[🔗")
+    if paid or links:
+        first_line = next((x for x in body.split("\n")[1:] if x.strip()), "")
+        print(f"- 제휴 링크 자리 {links}개 / 첫 줄: {first_line[:60]}")
+        if not re.search(r"수수료|협찬|제공받|대가", first_line):
+            bad.append("❌ 협찬·제휴 고지가 본문 맨 첫 줄에 없음")
+        if re.search(r"받을 수 있", first_line):
+            bad.append("❌ 고지 문구가 애매함 (\"받을 수 있\" → \"받습니다\")")
+        if links > 2:
+            bad.append(f"⚠️ 제휴 링크 자리 {links}개 (2개까지)")
     if not 4 <= len(heads) <= 6:
         bad.append(f"⚠️ 소제목 {len(heads)}개")
     for w in STIFF:
@@ -116,7 +127,11 @@ def main() -> int:
         print("❌ 04-draft.md 가 없습니다.")
         return 1
     body = draft_body(read(d / "04-draft.md"))
-    bad = check_draft(body, a.keyword)
+    blog, memo = d / "00-blog.md", d / "00-memo.md"
+    review = blog.exists() and "형식: 리뷰형" in read(blog)
+    m = re.search(r"^(?:\d\.\s*)?구매 방식[^\n]*?:\s*(.+)$", read(memo), re.M) if memo.exists() else None
+    paid = bool(m and re.search(r"제휴|협찬", m[1]))
+    bad = check_draft(body, a.keyword, review, paid)
     final = d / "06-final.html"
     if final.exists():
         f = check_final(read(final), body)

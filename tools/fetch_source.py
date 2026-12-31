@@ -27,7 +27,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-EXTRA_HOSTS = ("www.pediatrics.or.kr",)  # 정부가 아니지만 공식으로 인정하는 학회 등
+EXTRA_HOSTS = ("www.pediatrics.or.kr", "kokozi.com", "www.kokozi.com")  # 공식으로 인정하는 학회, 리뷰할 제품의 제조사
 MAX_BYTES = 20_000_000
 MAX_CHARS = 9_000
 CACHE = Path(tempfile.gettempdir()) / "naverblog-sources"
