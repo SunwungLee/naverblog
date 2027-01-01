@@ -209,6 +209,8 @@ def show(what: str, wanted: str) -> str:
     blocks = [NEVER, blog_part(blog, what), intro, *chosen]
     if what == "글감찾기":
         blocks.append(sections(WRITING, ("제목",)))
+    if what == "소재추천":
+        blocks.append("겹치는지는 구글 시트 `네이버블로그 관리` 의 그 블로그 글감 탭(`_정보`·`_리뷰`·`_체험`)에서 글감 열만 읽어 확인한다. 연결이 없으면 `output/` 폴더 이름만 본다.")
     return "\n\n".join([*blocks, read(COMMON)])
 
 
