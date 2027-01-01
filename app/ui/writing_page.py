@@ -74,7 +74,7 @@ class WritingPage(QWidget):
     def set_data(self, data: SheetData) -> None:
         self.rows.set_rows(data.rows)
         if self.row:
-            self.row = next((r for r in data.rows if r.no == self.row.no), None)
+            self.row = next((r for r in data.rows if r.key == self.row.key), None)
             self.row_opened.emit(self.row)
         self.refresh()
 

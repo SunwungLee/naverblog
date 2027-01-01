@@ -151,14 +151,15 @@ class MainWindow(QMainWindow):
         self.keywords.set_data(data)
         self.writing.set_data(data)
 
-    def _patch(self, blog: str, row: SheetRow) -> None:
+    def _patch(self, blog: str, row: SheetRow, old: str = "") -> None:
         """시트에 저장한 줄을 화면 목록에도 반영한다. (다시 읽지 않아도 되게)"""
         if blog != self.blog:
             return
         self._load_id += 1                       # 저장 전에 보낸 새로고침 응답이 덮어쓰지 않게
         self.reload_btn.setEnabled(True)
-        rows = [row if r.no == row.no else r for r in self.data.rows]
-        if all(r.no != row.no for r in rows):
+        old = old or row.key                     # 글감을 고쳐 저장했으면 옛 글감의 줄을 바꾼다
+        rows = [row if r.key == old else r for r in self.data.rows]
+        if all(r.key != row.key for r in rows):
             rows.append(row)
         self._set_data(SheetData(rows, self.data.known, self.data.forms))
 
@@ -182,22 +183,28 @@ class MainWindow(QMainWindow):
         changed = {f: getattr(row, f) for f in FIELDS if getattr(row, f) != getattr(before, f)}
         session = self.keywords.pane.session
 
-        def work() -> str:
-            if not before.no:
-                return client.add(blog, row)
-            client.update(blog, before.no, before.keyword, **changed)
-            return before.no
+        def work() -> None:
+            if not before.key:
+                client.add(blog, row)
+            else:
+                client.update(blog, before.keyword, **changed)
 
-        def done(no: str) -> None:
-            row.no = no
-            if not before.no:
-                self._forget(blog, no)
-                if session:                      # 저장 전에 나눈 제목 대화를 이 번호에 붙인다
-                    session.conv.ref["no"] = no
+        def done(_r) -> None:
+            row.key = row.keyword
+            if not before.key:
+                self._forget(blog, row.key)
+                if session:                      # 저장 전에 나눈 제목 대화를 이 글감에 붙인다
+                    session.conv.ref["key"] = row.key
                     session.save()
-            self.keywords.saved(row)
-            self._patch(blog, row)
-            self._say(f"{no}번 글감을 시트에 저장했습니다.")
+            elif row.key != before.key:          # 글감을 고쳤으면 대화도 따라간다
+                self._forget(blog, row.key)
+                for c in self.convs:
+                    if c.ref.get("blog") == blog and c.ref.get("key") == before.key:
+                        c.ref["key"] = row.key
+                        self.store.save(c)
+            self.keywords.saved(row, before.key)
+            self._patch(blog, row, before.key)
+            self._say(f"'{row.key}' 글감을 시트에 저장했습니다.")
 
         def failed(error: str) -> None:
             self.keywords.save_failed()
@@ -205,21 +212,21 @@ class MainWindow(QMainWindow):
         background(work, done, failed)
 
     # ================================================================ 대화
-    def _find(self, kind: str, no: str) -> Conversation | None:
-        if not no:
+    def _find(self, kind: str, key: str) -> Conversation | None:
+        if not key:
             return None
-        want = {"kind": kind, "blog": self.blog, "no": no}
+        want = {"kind": kind, "blog": self.blog, "key": key}
         return next((c for c in self.convs if all(c.ref.get(k) == v for k, v in want.items())), None)
 
-    def _forget(self, blog: str, no: str) -> None:
-        """시트에서 지운 번호가 새 글감에 다시 쓰일 때, 옛 대화가 붙지 않게 한다."""
+    def _forget(self, blog: str, key: str) -> None:
+        """시트에서 지운 글감을 새로 또 적었을 때, 옛 대화가 붙지 않게 한다."""
         for c in self.convs:
-            if c.ref.get("blog") == blog and c.ref.get("no") == no:
-                c.ref["no"] = f"예전 {no}"
+            if c.ref.get("blog") == blog and c.ref.get("key") == key:
+                c.ref["key"] = f"예전 {key}"
                 self.store.save(c)
 
     def _session_for(self, kind: str, row: SheetRow | None) -> ChatSession | None:
-        conv = self._find(kind, row.no) if row else None
+        conv = self._find(kind, row.key) if row else None
         return self._open(conv) if conv else None
 
     def _open(self, conv: Conversation) -> ChatSession:
@@ -233,7 +240,7 @@ class MainWindow(QMainWindow):
         return s
 
     def _new(self, kind: str, row: SheetRow, folder: str = "") -> ChatSession:
-        conv = Conversation(title=row.keyword, ref={"kind": kind, "blog": self.blog, "no": row.no, "folder": folder})
+        conv = Conversation(title=row.keyword, ref={"kind": kind, "blog": self.blog, "key": row.key, "folder": folder})
         self.convs.insert(0, conv)
         return self._open(conv)
 
@@ -313,7 +320,7 @@ class MainWindow(QMainWindow):
             return
         s = self.keywords.pane.session or self._new("title", row)
         known = self.data.known + [f"{r.keyword} — {r.title}" if r.title else r.keyword
-                                   for r in self.data.rows if r.no != row.no]
+                                   for r in self.data.rows if r.key != row.key]
         if self._run(s, f"제목 후보 받기: {row.keyword}", title_command(self.blog, row, known)):
             self.keywords.show_session(s)
 
@@ -345,7 +352,7 @@ class MainWindow(QMainWindow):
         def failed(error: str) -> None:
             self.writing.refresh()
             QMessageBox.warning(self, "시작하지 못했습니다", error)
-        background(lambda: client.update(blog, row.no, row.keyword, status=WRITING), done, failed)
+        background(lambda: client.update(blog, row.keyword, status=WRITING), done, failed)
 
     def _score(self, s: ChatSession) -> None:
         score, changed = post.review_score(s.folder)
@@ -394,7 +401,7 @@ class MainWindow(QMainWindow):
             self.writing.saving.discard(s.conv.id)
             row.title, row.status, row.link = title, out["status"], out["url"]
             row.score = "" if score is None else str(score)
-            s.notice(f"저장했습니다. 시트 {row.no}번은 '{row.status}' 입니다.\n완성본: {post.rel(final)}")
+            s.notice(f"저장했습니다. 시트의 '{row.key}' 글감은 '{row.status}' 입니다.\n완성본: {post.rel(final)}")
             self._patch(blog, row)
             self.writing.refresh()
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(final)))   # 바로 복사해 네이버에 붙여 넣을 수 있게

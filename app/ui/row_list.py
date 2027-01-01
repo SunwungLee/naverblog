@@ -40,8 +40,8 @@ class RowList(Card):
             self.filter.set_label(key, f"{self._names[key]} {n}")
         self._fill()
 
-    def select(self, no: str) -> None:
-        self._current = no
+    def select(self, key: str) -> None:
+        self._current = key
         self._mark()
 
     def reveal(self, row: SheetRow) -> None:
@@ -52,7 +52,7 @@ class RowList(Card):
                 if statuses is None or row.status in statuses:
                     self.filter.set_current(key)
                     break
-        self._current = row.no
+        self._current = row.key
         self._fill()
 
     def _fill(self) -> None:
@@ -62,7 +62,7 @@ class RowList(Card):
             if statuses is not None and r.status not in statuses:
                 continue
             title = r.title or "제목 아직 없음"
-            item = QListWidgetItem(f"{ICONS.get(r.status, '⚪')} {r.no}. {r.keyword}\n{r.kind or '형식 없음'} · {title}")
+            item = QListWidgetItem(f"{ICONS.get(r.status, '⚪')} {r.keyword}\n{r.kind or '형식 없음'} · {title}")
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setToolTip("\n".join(x for x in (
                 f"상태: {r.status or '비어 있음'}", r.reason and f"추천 이유: {r.reason}",
@@ -75,6 +75,6 @@ class RowList(Card):
         self.list.clearSelection()
         for i in range(self.list.count()):
             item = self.list.item(i)
-            if self._current and item.data(Qt.ItemDataRole.UserRole).no == self._current:
+            if self._current and item.data(Qt.ItemDataRole.UserRole).key == self._current:
                 self.list.setCurrentItem(item)
                 return

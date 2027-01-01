@@ -71,7 +71,7 @@ def create_folder(blog: str, row: SheetRow, today: date | None = None) -> Path:
     files = {
         "00-blog.md": f"블로그: {blog}\n지침 파일: prompts/02-블로그/{blog}.md\n"
                       f"형식: {row.kind} (지정)\n형식 파일: prompts/03-글형식/{row.kind}.md\n"
-                      f"핵심 키워드: {row.keyword}\n작성: 앱 대화 (글감 시트 {blog} {row.no}번)\n",
+                      f"핵심 키워드: {row.keyword}\n작성: 앱 대화 (글감 시트 {blog} 탭)\n",
         MEMO: "## 글쓴이 답\n" + (answers or f"키워드만 적음: {row.keyword}") + "\n\n## 비워 둔 항목\n"
               + ("\n".join(f"- {b}" for b in blanks) or "(없음)") + "\n",
         "02-titles.md": f"## 사용자 선택\n{row.title}\n",

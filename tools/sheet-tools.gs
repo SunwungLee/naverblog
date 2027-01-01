@@ -7,9 +7,9 @@
  *
  * - 네이버 검색광고 API(공식) 의 키워드 도구를 쓴다. 네이버 화면을 긁어 오지 않는다.
  * - 키는 사용자 본인의 구글 계정(UserProperties)에만 저장한다. 시트·저장소·AI 에는 남지 않는다.
- * - 블로그 탭(2행에 번호·상태·글감 (검색어) 제목이 있는 탭. 예: 글로리파파_정보, 글로리파파) 전부에서 상태가 대기·쓰기인 줄만 채운다.
+ * - 블로그 탭(2행에 상태·글감 (검색어) 제목이 있는 탭. 예: 글로리파파_정보, 글로리파파) 전부에서 상태가 대기·쓰기인 줄만 채운다.
  */
-const NEEDED = ['번호', '상태', '글감 (검색어)'];
+const NEEDED = ['상태', '글감 (검색어)'];
 const RELATED_TAB = '검색어 자료';
 const VOLUME = '월 검색량';
 const HOST = 'https://api.searchad.naver.com';
@@ -111,7 +111,7 @@ function fillSheet_(sheet, keys, today, related) {
       cell.setValue('자료 없음').setNote('네이버 키워드 도구에 없는 검색어, ' + today + ' 확인');
     }
     for (const r of result.related) {
-      related.push([sheet.getName(), rows[i][head['번호'] - 1], keyword, r.relKeyword, total_(r), r.compIdx || '', today]);
+      related.push([sheet.getName(), keyword, r.relKeyword, total_(r), r.compIdx || '', today]);
     }
     done++;
     Utilities.sleep(300);
@@ -160,10 +160,10 @@ function total_(r) {
 function writeRelated_(book, rows) {
   const sheet = book.getSheetByName(RELATED_TAB) || book.insertSheet(RELATED_TAB, book.getNumSheets());
   sheet.clearContents();
-  const table = [['블로그', '글감 번호', '글감', '연관 검색어', '월 검색량', '광고 경쟁도', '확인일']].concat(rows);
-  sheet.getRange(1, 1, table.length, 7).setValues(table);
-  sheet.getRange(1, 1, 1, 7).setFontWeight('bold').setBackground('#D9E7F7');
-  sheet.getRange(2, 5, rows.length, 1).setNumberFormat('#,##0');
+  const table = [['블로그', '글감', '연관 검색어', '월 검색량', '광고 경쟁도', '확인일']].concat(rows);
+  sheet.getRange(1, 1, table.length, 6).setValues(table);
+  sheet.getRange(1, 1, 1, 6).setFontWeight('bold').setBackground('#D9E7F7');
+  sheet.getRange(2, 4, rows.length, 1).setNumberFormat('#,##0');
   sheet.setFrozenRows(1);
 }
 
@@ -235,7 +235,7 @@ function readRows_(sheet) {
   for (let i = 2; i < shown.length; i++) {
     const row = {};
     for (const name in head) row[name] = shown[i][head[name] - 1];
-    if (!row[KEYWORD].trim() && !row['번호'].trim()) continue;
+    if (!row[KEYWORD].trim()) continue;
     if (head['글 파일']) {
       const link = formulas[i][head['글 파일'] - 1].match(/HYPERLINK\("([^"]+)"/i);
       row['글 파일'] = link ? link[1] : row['글 파일'];
@@ -264,12 +264,19 @@ function appList_(q) {
   };
 }
 
-/** 번호로 줄을 찾는다. 그사이 다른 글감으로 바뀌었으면 멈춘다. */
+/** 글감(검색어)으로 줄을 찾는다. 그래서 한 탭 안에서 같은 글감을 두 번 쓰지 않는다. */
 function findRow_(sheet, q) {
-  const row = readRows_(sheet).find((r) => r['번호'].trim() === String(q.no).trim() && String(q.no).trim());
-  if (!row) throw new Error(q.no + '번 글감을 시트에서 찾지 못했습니다. 새로고침해 주세요.');
-  if (row[KEYWORD].trim() !== String(q.was).trim()) throw new Error(q.no + '번 글감이 시트에서 바뀌었습니다. 새로고침한 뒤 다시 해 주세요.');
-  return row;
+  const was = String(q.was || '').trim();
+  const found = readRows_(sheet).filter((r) => r[KEYWORD].trim() === was);
+  if (!found.length) throw new Error('"' + was + '" 글감을 시트에서 찾지 못했습니다. 새로고침해 주세요.');
+  if (found.length > 1) throw new Error('"' + was + '" 글감이 시트에 ' + found.length + '줄 있습니다. 하나만 남겨 주세요.');
+  return found[0];
+}
+
+/** 다른 줄에 이미 있는 글감이면 멈춘다. */
+function unique_(sheet, keyword, line) {
+  const word = String(keyword).trim();
+  if (readRows_(sheet).some((r) => r._line !== line && r[KEYWORD].trim() === word)) throw new Error('같은 글감이 이미 있습니다: ' + word);
 }
 
 /** 사람이 적은 글이 수식으로 바뀌지 않게 한다. */
@@ -290,17 +297,21 @@ function appAdd_(q) {
   const { sheet, head } = blogSheet_(q.blog);
   if (!String(q.values[KEYWORD] || '').trim()) throw new Error('키워드가 비어 있습니다.');
   const rows = readRows_(sheet);
-  const no = rows.reduce((m, r) => Math.max(m, parseInt(r['번호'], 10) || 0), 0) + 1;
+  unique_(sheet, q.values[KEYWORD], 0);
   const line = rows.reduce((m, r) => Math.max(m, r._line), 2) + 1;
   if (line > sheet.getMaxRows()) sheet.insertRowAfter(sheet.getMaxRows());
   writeValues_(sheet, head, line, Object.assign({ '상태': '대기' }, q.values));
-  sheet.getRange(line, head['번호']).setValue(no);
-  return { no: String(no) };
+  return {};
 }
 
 function appUpdate_(q) {
   const { sheet, head } = blogSheet_(q.blog);
-  writeValues_(sheet, head, findRow_(sheet, q)._line, q.values);
+  const line = findRow_(sheet, q)._line;
+  if (KEYWORD in q.values) {
+    if (!String(q.values[KEYWORD]).trim()) throw new Error('키워드가 비어 있습니다.');
+    unique_(sheet, q.values[KEYWORD], line);
+  }
+  writeValues_(sheet, head, line, q.values);
   return {};
 }
 

@@ -105,7 +105,7 @@ class KeywordsPage(QWidget):
     def set_data(self, data: SheetData) -> None:
         self.data = data
         self.rows.set_rows(data.rows)
-        fresh = next((r for r in data.rows if r.no and r.no == self.row.no), None)
+        fresh = next((r for r in data.rows if r.key and r.key == self.row.key), None)
         if fresh and not self.dirty():
             self._load(fresh)
         self._sync()
@@ -116,14 +116,14 @@ class KeywordsPage(QWidget):
 
     def dirty(self) -> bool:
         now = self.edited()
-        if not self.row.no:     # 새 글감은 적은 것이 있을 때만
+        if not self.row.key:    # 새 글감은 적은 것이 있을 때만
             return bool(now.keyword or now.memo.strip() or now.title)
         return any(getattr(now, f) != getattr(self.row, f) for f in FIELDS)
 
-    def saved(self, row: SheetRow) -> None:
+    def saved(self, row: SheetRow, old: str = "") -> None:
         """저장 성공. 그사이 화면에서 더 고친 것은 그대로 둔다."""
         self.saving = False
-        same = self.row.no in ("", row.no)
+        same = self.row.key in ("", old, row.key)
         if same:
             self.row = row
             self._head()
@@ -149,14 +149,14 @@ class KeywordsPage(QWidget):
         for w in widgets:
             w.blockSignals(False)
         self._head()
-        self.rows.select(row.no)
+        self.rows.select(row.key)
         self.row_opened.emit(row)
         self._sync()
 
     def _head(self) -> None:
         r = self.row
         info = " · ".join(x for x in (r.status, r.volume and f"월 검색량 {r.volume}", r.reason) if x)
-        self.card.set_title(f"{r.no}번 글감" if r.no else "새 글감", info if r.no else "저장하면 시트에 '대기' 로 들어갑니다.")
+        self.card.set_title(r.key if r.key else "새 글감", info if r.key else "저장하면 시트에 '대기' 로 들어갑니다.")
         self.needs.setText(f"있으면 좋은 것: {r.needs}" if r.needs else "")
         self.needs.setVisible(bool(r.needs))
 
@@ -168,15 +168,15 @@ class KeywordsPage(QWidget):
         now, busy = self.edited(), bool(self.pane.session and self.pane.session.busy)
         self.save_btn.setEnabled(not self.saving and bool(now.keyword) and self.dirty())
         self.save_btn.setText("저장하는 중…" if self.saving else "시트에 저장")
-        can_write = self.row.no and self.row.status in (WAIT, PICKED, WRITING, "")
+        can_write = self.row.key and self.row.status in (WAIT, PICKED, WRITING, "")
         self.write_btn.setVisible(bool(can_write))
         self.write_btn.setEnabled(not self.saving and bool(now.title))
         self.write_btn.setToolTip("" if now.title else "제목을 먼저 정해 주세요")
         self.ask_btn.setEnabled(bool(now.keyword and now.kind) and not busy and not self.saving)
         self.ask_btn.setText("✨ 지금 키워드·메모로 제목 다시 받기" if self.pane.session else "✨ 제목 후보 받기")
         self.form_btn.setEnabled(not now.memo.strip() and now.kind in self.data.forms)
-        same = [r for r in self.data.rows if r.no != self.row.no and now.keyword and _squash(r.keyword) == _squash(now.keyword)]
-        self.dup.show_text(f"같은 키워드가 이미 있어요: {same[0].no}번 ({same[0].status or '상태 없음'})" if same else "")
+        same = [r for r in self.data.rows if r.key != self.row.key and now.keyword and _squash(r.keyword) == _squash(now.keyword)]
+        self.dup.show_text(f"같은 키워드가 이미 있어요: {same[0].keyword} ({same[0].status or '상태 없음'})" if same else "")
         self.pane.sync()
         self._fill_choices(busy)
 
@@ -207,12 +207,12 @@ class KeywordsPage(QWidget):
                                     QMessageBox.StandardButton.Cancel) == QMessageBox.StandardButton.Discard
 
     def _pick(self, row: SheetRow) -> None:
-        if row.no == self.row.no:
+        if row.key == self.row.key:
             return
         if self.confirm_leave():
             self._load(row)
         else:
-            self.rows.select(self.row.no)
+            self.rows.select(self.row.key)
 
     def new_row(self) -> None:
         if self.confirm_leave():

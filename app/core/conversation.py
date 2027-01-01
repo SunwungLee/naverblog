@@ -34,7 +34,7 @@ class Conversation:
     created_at: str = field(default_factory=now_iso)
     updated_at: str = field(default_factory=now_iso)
     session_id: str = ""
-    # 어느 글감의 대화인지: {"kind": "title"|"write", "blog", "no", "folder"}. 저장 전 새 글감은 no 가 빈 값
+    # 어느 글감의 대화인지: {"kind": "title"|"write", "blog", "key", "folder"}. key = 글감(검색어). 저장 전 새 글감은 빈 값
     ref: dict = field(default_factory=dict)
     messages: list[Message] = field(default_factory=list)
 

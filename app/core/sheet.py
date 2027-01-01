@@ -29,7 +29,7 @@ class SheetError(Exception):
 
 @dataclass
 class SheetRow:
-    no: str = ""            # 비어 있으면 아직 시트에 없는 새 글감
+    key: str = ""           # 시트에 저장된 글감(검색어). 비어 있으면 아직 시트에 없는 새 글감
     status: str = WAIT
     keyword: str = ""
     kind: str = ""
@@ -45,7 +45,7 @@ class SheetRow:
     @classmethod
     def from_sheet(cls, d: dict) -> "SheetRow":
         get = lambda name: str(d.get(name) or "").strip()
-        return cls(no=get("번호"), status=get("상태"), keyword=get(KEYWORD), kind=get("형식"),
+        return cls(key=get(KEYWORD), status=get("상태"), keyword=get(KEYWORD), kind=get("형식"),
                    memo=str(d.get("내 메모") or ""), title=get("글 제목"), reason=get("추천 이유"),
                    needs=get("필요한 경험·사진"), link=get("글 파일"), score=get("검토 점수"),
                    done_at=get("완성일"), volume=get("월 검색량"))
@@ -94,18 +94,18 @@ class SheetClient:
         known = [f"{i['keyword']}" + (f" — {i['title']}" if i.get("title") else "") for i in out.get("info", []) if i.get("keyword")]
         return SheetData([SheetRow.from_sheet(r) for r in out.get("rows", [])], known, out.get("forms", {}))
 
-    def add(self, blog: str, row: SheetRow) -> str:
-        """새 글감을 '대기' 로 넣고 번호를 돌려준다."""
+    def add(self, blog: str, row: SheetRow) -> None:
+        """새 글감을 '대기' 로 넣는다."""
         values = {COLUMNS[f]: getattr(row, f) for f in ("kind", "keyword", "memo", "title")}
-        return self.call("add", blog=blog, values=values)["no"]
+        self.call("add", blog=blog, values=values)
 
-    def update(self, blog: str, no: str, was: str, **fields: str) -> None:
+    def update(self, blog: str, was: str, **fields: str) -> None:
         """was = 앱이 알고 있는 글감. 시트에서 그 줄이 바뀌었으면 거절된다."""
-        self.call("update", blog=blog, no=no, was=was, values={COLUMNS[f]: v for f, v in fields.items()})
+        self.call("update", blog=blog, was=was, values={COLUMNS[f]: v for f, v in fields.items()})
 
     def publish(self, blog: str, row: SheetRow, title: str, score: int | None, html: Path, zipped: Path) -> dict:
         pack = lambda p: {"name": p.name, "base64": base64.b64encode(p.read_bytes()).decode("ascii")}
-        return self.call("publish", blog=blog, no=row.no, was=row.keyword, title=title, score=score,
+        return self.call("publish", blog=blog, was=row.keyword, title=title, score=score,
                          html=pack(html), zip=pack(zipped))
 
 
