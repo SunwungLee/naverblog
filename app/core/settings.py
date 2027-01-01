@@ -28,7 +28,7 @@ def _write(path, data: dict) -> None:
 
 @dataclass
 class AppSettings:
-    theme: str = "dark"            # "dark" | "light"
+    theme: str = "naver"           # "naver" | "night" (예전 값 dark·light 는 naver 로 본다)
     chat_model: str = "sonnet"     # 고치기 대화 모델. 빈 값이면 Claude Code 기본값.
     claude_path: str = ""          # 비우면 자동 탐색
     last_email: str = ""           # 로그인 화면에 미리 채울 이메일 (비밀번호는 저장하지 않음)

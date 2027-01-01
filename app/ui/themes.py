@@ -14,35 +14,38 @@ from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtGui import QColor, QFont, QImage, QPainter, QPalette, QPolygonF
 from PyQt6.QtWidgets import QApplication
 
-ACCENT = "#10a37f"
+ACCENT = "#03c75a"         # 네이버 초록
 
+DEFAULT = "naver"
 THEMES = {
-    "dark": {
+    # 네이버 첫 화면처럼 옅은 회색 바탕, 흰 카드, 초록 강조
+    "naver": {
+        "window": "#f5f6f8", "base": "#ffffff", "alt": "#f5f6f8", "text": "#101010",
+        "button": "#ffffff", "highlight": ACCENT, "muted": "#686b70", "border": "#e3e5e8",
+        "accent_soft": "#e8f9ef", "accent_text": "#008a3e", "hover": "#f5f6f8",
+        "warn_bg": "#fff6e0", "warn_fg": "#9a5600", "red_bg": "#fdecec", "red_fg": "#c62828",
+        "blue_bg": "#e9f0ff", "blue_fg": "#2952cc", "gray_bg": "#eef0f3",
+    },
+    "night": {
         "window": "#16171b", "base": "#1f2126", "alt": "#262930", "text": "#e8e9ec",
         "button": "#262930", "highlight": ACCENT, "muted": "#9aa0a8", "border": "#32353d",
-        "accent_soft": "#173a31", "accent_text": "#4fd1a9", "hover": "#2b2e35",
+        "accent_soft": "#163a26", "accent_text": "#4fd98a", "hover": "#2b2e35",
         "warn_bg": "#3a2d12", "warn_fg": "#fbbf24", "red_bg": "#3b1d1d", "red_fg": "#f87171",
         "blue_bg": "#18284a", "blue_fg": "#93b4ff", "gray_bg": "#2b2e35",
-    },
-    "light": {
-        "window": "#f3f4f6", "base": "#ffffff", "alt": "#f7f8fa", "text": "#1c1f24",
-        "button": "#ffffff", "highlight": ACCENT, "muted": "#6b7280", "border": "#e2e5ea",
-        "accent_soft": "#e6f6f1", "accent_text": "#0b7a5f", "hover": "#f0f2f5",
-        "warn_bg": "#fef5e2", "warn_fg": "#a85d00", "red_bg": "#fdecec", "red_fg": "#c62828",
-        "blue_bg": "#e9f0ff", "blue_fg": "#2952cc", "gray_bg": "#eef0f3",
     },
 }
 
 # 채팅 화면의 말머리 색 (두 테마 모두에서 읽기 쉬운 색)
-ROLE_COLORS = {"user": "#3b82f6", "assistant": ACCENT, "notice": "#d97706"}
+ROLE_COLORS = {"user": "#3b82f6", "assistant": "#00a046", "notice": "#d97706"}
 FONT_FAMILIES = ["Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI"]
 
 
-_current = THEMES["dark"]
+_current = THEMES[DEFAULT]
 
 
 def colors(name: str) -> dict:
-    return THEMES.get(name, THEMES["dark"])
+    """모르는 이름(예전 설정의 dark·light)은 기본 테마로 본다."""
+    return THEMES.get(name, THEMES[DEFAULT])
 
 
 def current() -> dict:
@@ -122,7 +125,7 @@ def _qss(c: dict) -> str:
     {banner}
 
     /* ---- 글자 ---- */
-    QLabel#appTitle {{ font-size: 15px; font-weight: 700; }}
+    QLabel#appTitle {{ font-size: 17px; font-weight: 800; color: {ACCENT}; }}
     QLabel#h1 {{ font-size: 19px; font-weight: 700; }}
     QLabel#h2 {{ font-size: 15px; font-weight: 700; }}
     QLabel#h3 {{ font-size: 13px; font-weight: 700; }}
@@ -140,7 +143,7 @@ def _qss(c: dict) -> str:
     QPushButton:hover, QToolButton#tool:hover {{ background: {c['hover']}; }}
     QPushButton:disabled {{ color: {c['muted']}; background: {c['alt']}; }}
     QPushButton#primary {{ background: {ACCENT}; color: white; border: none; font-weight: 700; }}
-    QPushButton#primary:hover {{ background: #0e8f70; }}
+    QPushButton#primary:hover {{ background: #02b351; }}
     QPushButton#primary:disabled {{ background: {c['border']}; color: {c['muted']}; }}
     QPushButton#warnButton {{ background: {c['warn_bg']}; color: {c['warn_fg']}; border: 1px solid {c['warn_fg']}; }}
     QPushButton#missingButton {{ background: {c['red_bg']}; color: {c['red_fg']}; border: 1px solid {c['red_fg']}; }}
