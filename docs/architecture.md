@@ -19,7 +19,7 @@
 │   ├── 06-좋은글예시/        ← 사용자가 통과시킨 글 (블로그이름-형식.md). 말투 기준
 │   └── 07-이미지지침.md      ← 정보형 이미지(images.json) 쓰는 법
 ├── tools/                    ← fetch_source.py(공식 원문), check_post.py(점검), build_post.py(최종본),
-│                               make_images.py(정보형 PNG), capture_pdf.py(근거 PDF 캡처), pack_post.py(보관 zip), sheet-tools.gs(시트에 붙임)
+│                               make_images.py(정보형 PNG), pack_post.py(보관 zip), sheet-tools.gs(시트에 붙임)
 ├── templates/
 │   ├── naver-post.html       ← 최종본 템플릿 (tools/build_post.py 가 채운다)
 │   └── naver-post.md         ← 초안이 최종본으로 바뀌는 규칙
