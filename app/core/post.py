@@ -99,6 +99,16 @@ def review_score(folder: Path) -> tuple[int | None, bool]:
     return int(m[1]), draft.exists() and draft.stat().st_mtime > review.stat().st_mtime
 
 
+def make_guide(folder: Path) -> None:
+    """고치기 대화가 읽을 지침 한 장(지침/고치기.md). 만들지 못하면 지운다. (없으면 Claude 가 prompts/ 를 직접 읽는다)"""
+    _tools()
+    import make_guide as tool
+    try:
+        tool.make(folder, ("고치기",))
+    except (tool.GuideError, OSError, ValueError):
+        (folder / "지침" / "고치기.md").unlink(missing_ok=True)
+
+
 # ---- 완성 ---------------------------------------------------------
 def finish(folder: Path) -> tuple[list[str], list[str], Path | None]:
     """최종본을 만든다. (고쳐야 할 것, 참고할 것, 최종본). 고쳐야 할 것이 있으면 최종본은 None."""

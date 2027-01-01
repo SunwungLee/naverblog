@@ -441,7 +441,8 @@ class MainWindow(QMainWindow):
         prompt = build_prompt(message or "첨부 파일을 참고해 주세요.", ready)
         if not any(m.role == "assistant" and not m.meta.get("error") for m in s.conv.messages):
             s.conv.session_id = ""               # 실패한 첫 실행은 이어 받지 않는다
-            # 첫 요청에 명령과 작업 폴더를 붙인다
+            # 첫 요청에 명령과 작업 폴더를 붙이고, 읽을 지침을 한 장으로 모아 둔다
+            post.make_guide(s.folder)
             prompt = fix_command(post.rel(s.folder), prompt)
         self._run(s, message or "(첨부 파일)", prompt, ready)
 
