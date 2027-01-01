@@ -1,6 +1,6 @@
 """디자인 체계: 색·글꼴·컴포넌트 스타일을 한곳에서 정한다.
 
-두 화면(글감·글쓰기)과 대화 상자가 모두 같은 objectName·속성을 써서 결을 맞춘다.
+글 화면과 대화 상자가 모두 같은 objectName·속성을 써서 결을 맞춘다.
 - 표면: QFrame#card (흰 카드), QFrame#banner[tone=…] (안내 띠), QFrame#appHeader
 - 글자: QLabel#h1 · #h2 · #h3 · #muted · #caption · #warn · #error, QLabel#badge[tone=green|amber|red|blue|gray]
 - 버튼: 기본(보조) · #primary · #danger · #ghost · #segment(세그먼트 안)
@@ -133,6 +133,11 @@ def _qss(c: dict) -> str:
     QPushButton#primary {{ background: {ACCENT}; color: white; border: none; font-weight: 700; }}
     QPushButton#primary:hover {{ background: #0e8f70; }}
     QPushButton#primary:disabled {{ background: {c['border']}; color: {c['muted']}; }}
+    QPushButton#warnButton {{ background: {c['warn_bg']}; color: {c['warn_fg']}; border: 1px solid {c['warn_fg']}; }}
+    QPushButton#missingButton {{ background: {c['red_bg']}; color: {c['red_fg']}; border: 1px solid {c['red_fg']}; }}
+    QPushButton#chip {{ padding: 7px 11px; }}
+    QPushButton#chip:checked {{ background: {c['accent_soft']}; color: {c['accent_text']}; border: 1px solid {ACCENT};
+                               font-weight: 700; }}
     QPushButton#danger {{ background: transparent; color: {c['red_fg']}; border: 1px solid {c['red_fg']}; }}
     QPushButton#danger:hover {{ background: {c['red_bg']}; }}
     QPushButton#danger:disabled {{ color: {c['muted']}; border-color: {c['border']}; background: transparent; }}

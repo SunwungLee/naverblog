@@ -1,4 +1,4 @@
-"""대화 영역: 선택한 대화의 화면 + 빠른 버튼 + 입력창. 글감·제목 화면과 글쓰기 화면이 함께 쓴다."""
+"""대화 영역: 선택한 대화의 화면 + 빠른 버튼 + 입력창."""
 from __future__ import annotations
 
 from PyQt6.QtCore import pyqtSignal

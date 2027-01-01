@@ -1,20 +1,23 @@
-"""글 폴더(output/날짜-주제/) 준비와 완성.
+"""글 폴더(output/날짜-주제/) 읽기·완성과, 드라이브에서 받은 글의 보관 목록.
 
-최종본(HTML)과 보관용 zip 은 tools/ 의 도구를 그대로 불러 만든다. AI 를 쓰지 않는다.
+글은 클라우드(/sheet)가 쓴다. 앱은 작업 파일을 받아 보여 주고, 고친 뒤 최종본(HTML)과 zip 을 tools/ 의 도구로 만든다.
 """
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
+import json
 import re
 import sys
-from datetime import date
+import tempfile
+import zipfile
 from pathlib import Path
 
-from .paths import OUTPUT_DIR, PROJECT_ROOT, TOOLS_DIR
-from .sheet import SheetRow
+from .paths import DATA_DIR, OUTPUT_DIR, PROJECT_ROOT, TOOLS_DIR
 
-DRAFT, REVIEW, MEMO = "04-draft.md", "05-review.md", "00-memo.md"
+DRAFT, REVIEW = "04-draft.md", "05-review.md"
+LIBRARY = DATA_DIR / "posts.json"     # 글감 → 이 PC 의 글 폴더, 받을 때의 완성본 링크, 받을 때의 내용
 
 
 class PostError(Exception):
@@ -29,62 +32,6 @@ def _tools():
     return check_post, pack_post
 
 
-# ---- 시작 ---------------------------------------------------------
-def folder_slug(text: str, limit: int = 30) -> str:
-    s = "".join(ch for ch in text if ch not in '\\/:*?"<>|[]')
-    s = re.sub(r"[\s-]+", "-", s.strip()).strip("-.")
-    return s[:limit].rstrip("-.") or "글"
-
-
-def split_memo(memo: str) -> tuple[str, list[str]]:
-    """시트 메모를 (답이 있는 부분 그대로, 비워 둔 항목 이름) 으로 나눈다.
-
-    '항목: 답' 줄과 ★ 줄이 새 항목이다. 그 밖의 줄(1) 2) … 사진 목록, 자유 글)은 바로 위 항목의 답이다.
-    """
-    items: list[tuple[str, list[str]]] = []     # (빈 항목 이름, 줄들)
-    for raw in memo.replace("\r\n", "\n").split("\n"):
-        line = raw.strip()
-        if not line or line.startswith("[아래는") or line.startswith("[모두 비워도") or re.fullmatch(r"\d+[).]", line):
-            continue
-        numbered = re.match(r"\d+[).]\s", line)
-        m = re.match(r"((?:\([^()]*\)|[^:(])*)(:?)(.*)", line)      # 괄호 안의 콜론 "(예: 6개월째)" 은 건너뛴다
-        label, colon, answer = m.groups()
-        if line.startswith("★") and not answer.strip() or (colon and not answer.strip() and not numbered):
-            items.append((re.sub(r"\s*\(.*", "", label.lstrip("★ ")).strip(), [line]))
-        elif (line.startswith("★") or colon) and not numbered:
-            items.append(("", [line]))
-        elif items:
-            items[-1][1].append(line)
-        else:
-            items.append(("", [line]))
-    answers = [ln for name, lines in items if not name or len(lines) > 1 for ln in lines]
-    blanks = [name for name, lines in items if name and len(lines) == 1]
-    return "\n".join(answers), blanks
-
-
-def create_folder(blog: str, row: SheetRow, today: date | None = None) -> Path:
-    base = f"{today or date.today():%Y-%m-%d}-{folder_slug(row.keyword)}"
-    folder, n = OUTPUT_DIR / base, 2
-    while folder.exists():
-        folder, n = OUTPUT_DIR / f"{base}-{n}", n + 1
-    answers, blanks = split_memo(row.memo)
-    files = {
-        "00-blog.md": f"블로그: {blog}\n지침 파일: prompts/02-블로그/{blog}.md\n"
-                      f"형식: {row.kind} (지정)\n형식 파일: prompts/03-글형식/{row.kind}.md\n"
-                      f"핵심 키워드: {row.keyword}\n작성: 앱 대화 (글감 시트 {blog} 탭)\n",
-        MEMO: "## 글쓴이 답\n" + (answers or f"키워드만 적음: {row.keyword}") + "\n\n## 비워 둔 항목\n"
-              + ("\n".join(f"- {b}" for b in blanks) or "(없음)") + "\n",
-        "02-titles.md": f"## 사용자 선택\n{row.title}\n",
-    }
-    try:
-        folder.mkdir(parents=True)
-        for name, content in files.items():
-            (folder / name).write_text(content, encoding="utf-8")
-    except OSError as e:
-        raise PostError(f"글 폴더를 만들지 못했습니다: {e}") from e
-    return folder
-
-
 def rel(folder: Path) -> str:
     return folder.relative_to(PROJECT_ROOT).as_posix()
 
@@ -97,14 +44,45 @@ def _read(path: Path) -> str:
         return ""
 
 
-def draft_markdown(folder: Path) -> str:
-    """미리보기용. 소제목(■)을 제목으로, 줄바꿈을 그대로 보이게 바꾼다."""
-    out = []
-    for line in _read(folder / DRAFT).splitlines():
-        line = re.sub(r"^■\s*", "### ", line)
-        table = line.lstrip().startswith("|")
-        out.append(line if table or not line.strip() or line.startswith("#") else line + "  ")
-    return "\n".join(out)
+def draft_preview(folder: Path) -> tuple[str, int]:
+    """(미리보기 HTML, 글자 수). 줄 나눔은 최종본(tools/build_post.py)과, 글자 수는 점검(check_post.py)과 같게 센다."""
+    raw = _read(folder / DRAFT).replace("\r\n", "\n")
+    body, _, memo = raw.partition("\n---")
+    if not body.strip():
+        return "", 0
+    check_post, _ = _tools()
+    import build_post
+    mark = '<span style="background-color:#fff3a3; color:#333333;">{}</span>'
+    inline = lambda s: build_post._inline(s, mark)
+    para = lambda s, extra="": f'<p style="margin:0 0 14px 0; {extra}">{s}</p>'
+
+    first, _, rest = body.strip().partition("\n")
+    if first.startswith("#"):
+        out = [para(inline(first.lstrip("# ")), "font-size:17px; font-weight:700;")]
+    else:
+        out, rest = [], body.strip()
+    for block in re.split(r"\n\s*\n", rest.strip()):
+        lines = [x.strip() for x in block.split("\n") if x.strip()]
+        while lines:
+            kind = lambda x: "소제목" if x.startswith("■") else "표" if x.startswith("|") else \
+                             "목록" if build_post.ITEM.match(x) else "글"
+            n = next((i for i, x in enumerate(lines) if kind(x) != kind(lines[0])), len(lines))
+            run, now, lines = lines[:n], kind(lines[0]), lines[n:]
+            if now == "소제목":
+                out += [para("■ " + inline(x.lstrip("■ ")), "margin-top:12px; font-size:15px; font-weight:700;") for x in run]
+            elif now == "표":
+                rows = [x.strip("|").split("|") for x in run if not build_post.RULE.match(x)]
+                cells = "".join("<tr>" + "".join(f"<td>{inline(c.strip())}</td>" for c in r) + "</tr>" for r in rows)
+                out += [f'<table border="1" cellspacing="0" cellpadding="6">{cells}</table>', para("")]
+            elif now == "목록":
+                found = [build_post.ITEM.match(x) for x in run]
+                out.append(para("<br>".join((f"{m[1]}. " if m[1] else "· ") + inline(m[2]) for m in found)))
+            else:
+                out += [para("<br>".join(inline(x) for x in one)) for one in build_post._sentences(run)]
+    tags = re.search(r"^\**태그\**:\**\s*(#.+)$", memo, re.M)
+    if tags:
+        out.append(para(inline(tags[1].strip()), "margin-top:12px;"))
+    return "".join(out), len(re.sub(r"\[\d+\]", "", check_post.draft_body(raw)))
 
 
 def draft_title(folder: Path) -> str:
@@ -145,3 +123,73 @@ def make_zip(folder: Path) -> tuple[Path, Path]:
         return pack_post.make_zip(folder)
     except (ValueError, OSError) as e:
         raise PostError(str(e)) from e
+
+
+def final_html(folder: Path) -> Path | None:
+    found = [p for p in folder.glob("*.html") if p.name != "06-final.html"]
+    return max(found, key=lambda p: p.stat().st_mtime, default=None)
+
+
+def images_zip(folder: Path) -> Path | None:
+    """정보형의 이미지 묶음. 이미지가 없으면 None."""
+    pngs = [p for p in sorted(folder.glob("*.png")) if re.fullmatch(r"\d\d-(대표|본문)\.png", p.name)]
+    if not pngs:
+        return None
+    target = OUTPUT_DIR / f"{folder.name}-images.zip"
+    with zipfile.ZipFile(target, "w") as z:
+        for p in pngs:
+            z.write(p, p.name)
+    return target
+
+
+# ---- 이 PC 에 받아 둔 글 -----------------------------------------
+def _fingerprint(folder: Path) -> str:
+    text = _read(folder / DRAFT) + "\0" + _read(folder / "images.json")
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class Library:
+    def __init__(self, path: Path = LIBRARY):
+        self.path = path
+        try:
+            self.items = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.items = {}
+
+    def _item(self, blog: str, row_id: str) -> dict:
+        return self.items.get(f"{blog}|{row_id}", {})
+
+    def folder(self, blog: str, row_id: str) -> Path | None:
+        name = self._item(blog, row_id).get("folder")
+        path = OUTPUT_DIR / Path(name).name if name else None
+        return path if path and (path / DRAFT).exists() else None
+
+    def base(self, blog: str, row_id: str) -> str:
+        return self._item(blog, row_id).get("base", "")
+
+    def edited(self, blog: str, row_id: str) -> bool:
+        """받은 뒤(또는 마지막으로 저장한 뒤) 이 PC 에서 글이 바뀌었는지."""
+        folder = self.folder(blog, row_id)
+        return bool(folder) and _fingerprint(folder) != self._item(blog, row_id).get("synced")
+
+    def record(self, blog: str, row_id: str, folder: Path, base: str) -> None:
+        self.items[f"{blog}|{row_id}"] = {"folder": folder.name, "base": base, "synced": _fingerprint(folder)}
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.items, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(self.path)
+
+
+def extract(data: bytes) -> Path:
+    """내려받은 작업 파일(zip)을 output/ 에 푼다. 같은 이름 폴더가 있으면 새 이름으로."""
+    _, pack_post = _tools()
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "work.zip"
+        archive.write_bytes(data)
+        try:
+            folder = pack_post.extract(archive, suffix=True)
+        except (ValueError, OSError, zipfile.BadZipFile) as e:
+            raise PostError(f"작업 파일을 풀지 못했습니다: {e}") from e
+    if not (folder / DRAFT).exists():
+        raise PostError("작업 파일에 초안이 없습니다.")
+    return folder

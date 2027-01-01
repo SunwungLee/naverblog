@@ -28,7 +28,7 @@
 └── .claude/
     ├── settings.json         ← 권한 (.env 읽기 차단, output/ 쓰기 허용) + 단계 모델 강제 hook
     ├── hooks/                ← force_agent_model.py (에이전트 호출 시 model 값 제거)
-    ├── commands/             ← /blog, /blog-step, /ideas, /sheet, PC 앱 전용 /app-title·/app-write·/app-score
+    ├── commands/             ← /blog, /blog-step, /ideas, /sheet, PC 앱 전용 /app-fix
     ├── rules/                ← 공통 규칙 4개 (글쓰기·품질·SEO·자동화)
     ├── agents/               ← 서브 에이전트 5개 (각 파일 model: 로 단계별 모델 지정)
     └── skills/               ← 작업 방법 4개 + 보조 기준표
@@ -140,27 +140,23 @@ flowchart LR
 
 다른 표시(`[추정]`, `[모른다]` 등)는 쓰지 않기로 결정했다. → [decisions.md](./decisions.md)
 
-## 7. PC 앱 (app/) — 리뷰형·체험형
+## 7. PC 앱 (app/) — 보고, 고치고, 발행 완료
 
 ```mermaid
 flowchart LR
+    R["클라우드 /sheet<br/>쓰기 → 발행 대기"] --> T["네이버블로그 관리 시트"]
+    R --> D["드라이브<br/>완성본·작업 파일"]
     U["사용자"] --> G["PC 앱 (PyQt6)"]
-    G -- "글감 읽기·저장<br/>완성본 저장 (HTTPS + 연결 키)" --> S["앱스 스크립트 웹 앱<br/>tools/sheet-tools.gs"]
-    S --> T["네이버블로그 관리 시트"]
-    S --> D["드라이브 네이버블로그/블로그 이름"]
-    G -- "/app-title · /app-write · /app-score" --> C["Claude Code CLI<br/>(구독 로그인)"]
-    C --> O["output/날짜-키워드/"]
-    G -- "tools/ 로 최종본·zip (AI 없음)" --> O
+    G -- "글 목록·파일·저장·발행 완료<br/>(HTTPS + 연결 키)" --> S["앱스 스크립트 웹 앱<br/>tools/sheet-tools.gs"]
+    S --> T
+    S --> D
+    G -- "/app-fix" --> C["Claude Code CLI<br/>(구독 로그인)"]
+    C --> O["output/글 폴더"]
+    G -- "tools/ 로 최종본·이미지·zip (AI 없음)" --> O
 ```
 
-```mermaid
-flowchart LR
-    A["키워드·메모"] --> B["/app-title<br/>제목 상의"] --> C["시트 저장<br/>대기"] --> D["글쓰기 시작<br/>작성 중"] --> E["/app-write<br/>질문 → 초안 → 고치기"]
-    E --> F["/app-score<br/>마지막에 1번"] --> E
-    E --> H["저장하기<br/>점검 → HTML → 드라이브 → 발행 대기"]
-```
-
-- 대화 하나 = 글감 하나 + 종류(title·write). `Conversation.ref` 에 블로그·글감·폴더를 적는다.
-- 시트의 줄은 글감(검색어)으로 찾고, 그 글감이 없거나 두 줄이면 스크립트가 거절한다. (한 탭 안에서 글감은 겹치지 않는다)
-- 스크립트가 고칠 수 있는 열은 형식·글감·내 메모·글 제목·상태, 저장할 때만 글 파일·검토 점수·완성일이다. 지우는 기능은 없다. (형식을 바꾸면 그 줄을 다른 형식의 탭으로 옮긴다)
+- 앱은 **[고치기]를 누를 때만** 작업 파일(.zip)을 받아 `output/` 에 푼다. 어느 폴더가 어느 글인지는 `app/data/posts.json` 에 적는다. 완성본 링크가 바뀌었으면(다시 저장됨) 새로 받는다.
+- 대화 하나 = 글 폴더 하나. `Conversation.ref` 에 블로그·글·폴더를 적는다.
+- 시트의 줄은 형식(탭)과 글감(검색어)으로 찾고, 그 글감이 없거나 두 줄이면 스크립트가 거절한다.
+- 스크립트가 하는 일은 목록, 리뷰·체험 글감 추가(`쓰기`), 그 줄에 연결된 파일 내려주기, 다시 저장, 발행 완료뿐이다. 지우는 기능은 없다.
 - 구독 요금 보호(환경변수 제거 → `auth status` → `apiKeySource` 확인)는 app/README.md 참고.
