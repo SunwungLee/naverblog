@@ -30,6 +30,24 @@ BLOCKED_ENV_VARS = (
 LOGIN_GUIDE = "터미널에서 claude 를 실행하고 /login → 'Claude account with subscription' 으로 로그인하세요."
 
 
+def is_auth_error(message: str) -> bool:
+    """로그인이 만료돼 실행이 실패했는지. `auth status` 는 만료돼도 로그인됨으로 나올 수 있다."""
+    low = message.lower()
+    return any(x in low for x in ("failed to authenticate", "oauth session expired", "oauth token", "authentication_error",
+                                  "please run /login"))
+
+
+def logout(command: ClaudeCommand) -> None:
+    """만료된 로그인 정보를 지운다. 그래야 로그인 창이 새로 로그인하게 한다."""
+    proc = QProcess()
+    proc.setWorkingDirectory(str(PROJECT_ROOT))
+    proc.setProcessEnvironment(build_subscription_env())
+    proc.start(command.program, [*command.prefix_args, "auth", "logout"])
+    if not proc.waitForFinished(15_000):
+        proc.kill()
+        proc.waitForFinished(2_000)
+
+
 def build_subscription_env() -> QProcessEnvironment:
     env = QProcessEnvironment.systemEnvironment()
     for name in BLOCKED_ENV_VARS:

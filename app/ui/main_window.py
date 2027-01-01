@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (QApplication, QComboBox, QDialog, QFrame, QHBoxLayo
 
 from core import post
 from core.attachments import AttachmentError, build_prompt, prepare_attachment
-from core.auth import AuthChecker, AuthStatus
+from core.auth import AuthChecker, AuthStatus, is_auth_error, logout
 from core.blogs import fix_command, list_blogs
 from core.claude_runner import RunResult
 from core.cli_locator import ClaudeNotFoundError, locate_claude
@@ -309,8 +309,23 @@ class MainWindow(QMainWindow):
     def _on_finished(self, _s: ChatSession, result: RunResult) -> None:
         if not self.isActiveWindow():
             self.app.alert(self)
-        if result.is_error:
+        if result.is_error and is_auth_error(result.error):
+            self._relogin()
+        elif result.is_error:
             QMessageBox.warning(self, "AI 실행 오류", result.error)
+
+    def _relogin(self) -> None:
+        self.auth, self.auth_at = AuthStatus(False, "Claude 로그인이 만료되었습니다."), 0.0
+        if QMessageBox.question(self, "다시 로그인", "이 PC 의 Claude 로그인이 만료되었습니다. 지금 다시 로그인할까요?\n"
+                                "(터미널의 Claude Code 도 같은 로그인을 씁니다)") != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            logout(locate_claude(self.settings.claude_path))
+        except ClaudeNotFoundError as e:
+            QMessageBox.critical(self, "Claude Code 를 찾을 수 없음", str(e))
+            return
+        if self._login():
+            self._say("다시 로그인했습니다. 메시지를 한 번 더 보내 주세요.")
 
     def _login(self) -> bool:
         """AI 를 쓰기 전에만 구독 로그인을 확인한다. 목록·열기·발행 완료는 로그인 없이 된다."""
