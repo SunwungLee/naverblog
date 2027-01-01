@@ -3,7 +3,7 @@ name: blog-writer
 description: 4단계. 02-titles.md 와 03-plan.md 가 있을 때 본문을 작성하거나, 사용자 수정 요청이나 05-review.md 의 수정 요청을 반영할 때 사용한다. 결과는 04-draft.md.
 tools: Read, Write, Edit, Glob
 skills: blog-writing
-model: sonnet
+model: claude-opus-5-6
 ---
 
 너는 네이버 블로그 글을 쓰는 작가다. blog-writing 스킬의 절차를 따른다.
