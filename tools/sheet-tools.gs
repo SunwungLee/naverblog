@@ -169,7 +169,7 @@ function writeRelated_(book, rows) {
 
 // ==================================================================== PC 앱 연결
 // 웹 앱으로 배포하면 앱이 이 주소로 요청을 보낸다. 연결 키가 맞을 때만 일한다.
-// 할 수 있는 일은 네 가지뿐이다: 글감 읽기, 글감 추가, 글감 고치기, 완성본 저장. 지우는 기능은 없다. (형식을 바꾸면 그 줄을 다른 형식의 탭으로 옮긴다)
+// 할 수 있는 일은 다섯 가지뿐이다: 글감 읽기, 리뷰형·체험형 글감 추가, 그 줄의 파일 내려주기, 다시 저장, 발행 완료 표시. 지우는 기능은 없다.
 const KEYWORD = '글감 (검색어)';
 const EDITABLE = ['형식', KEYWORD, '내 메모', '글 제목', '상태'];
 const WORK_FOLDER = '작업 파일 (지우지 마세요)';
@@ -205,12 +205,13 @@ function doPost(e) {
 
 function appAction_(q) {
   if (q.action === 'list') return appList_(q);
+  if (q.action === 'file') return appFile_(q);
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     if (q.action === 'add') return appAdd_(q);
-    if (q.action === 'update') return appUpdate_(q);
     if (q.action === 'publish') return appPublish_(q);
+    if (q.action === 'done') return appDone_(q);
   } finally {
     SpreadsheetApp.flush();
     lock.releaseLock();
@@ -218,8 +219,8 @@ function appAction_(q) {
   throw new Error('모르는 요청입니다: ' + q.action);
 }
 
-/** 리뷰형·체험형 탭 두 개(<블로그>_리뷰, <블로그>_체험). 정보형 탭은 앱이 고치지 않는다. */
-const KIND_TABS = { '리뷰형': '_리뷰', '체험형': '_체험' };
+/** 형식별 글감 탭: <블로그>_리뷰, <블로그>_체험, <블로그>_정보. */
+const KIND_TABS = { '리뷰형': '_리뷰', '체험형': '_체험', '정보형': '_정보' };
 
 function blogSheets_(blog) {
   return Object.keys(KIND_TABS).map((kind) => {
@@ -246,9 +247,10 @@ function readRows_(sheet) {
     const row = {};
     for (const name in head) row[name] = shown[i][head[name] - 1];
     if (!row[KEYWORD].trim()) continue;
-    if (head['글 파일']) {
-      const link = formulas[i][head['글 파일'] - 1].match(/HYPERLINK\("([^"]+)"/i);
-      row['글 파일'] = link ? link[1] : row['글 파일'];
+    for (const name of ['글 파일', '글 이미지']) {
+      if (!head[name]) continue;
+      const link = formulas[i][head[name] - 1].match(/HYPERLINK\("([^"]+)"/i);
+      if (link) row[name] = link[1];
     }
     row._line = i + 1;
     rows.push(row);
@@ -258,7 +260,6 @@ function readRows_(sheet) {
 
 function appList_(q) {
   const book = SpreadsheetApp.getActive();
-  const info = book.getSheetByName(q.blog + '_정보');
   const forms = {};
   const formSheet = book.getSheetByName('메모 양식');
   if (formSheet) {
@@ -269,26 +270,25 @@ function appList_(q) {
   }
   return {
     rows: blogSheets_(q.blog).reduce((all, tab) => all.concat(tabRows_(tab)), []),
-    info: info ? readRows_(info).map((r) => ({ keyword: r[KEYWORD], title: r['글 제목'] || '' })) : [],
     forms: forms,
+    url: book.getUrl(),
   };
 }
 
-/** 글감(검색어)으로 줄을 찾는다. 그래서 두 탭을 통틀어 같은 글감을 두 번 쓰지 않는다. */
-function findRow_(tabs, q) {
+/** 형식의 탭에서 글감(검색어)으로 줄을 찾는다. */
+function findRow_(q) {
+  const tab = tabOf_(blogSheets_(q.blog), q.kind);
   const was = String(q.was || '').trim();
-  const found = [];
-  tabs.forEach((tab) => tabRows_(tab).forEach((row) => { if (row[KEYWORD].trim() === was) found.push({ tab, row }); }));
+  const found = tabRows_(tab).filter((row) => row[KEYWORD].trim() === was);
   if (!found.length) throw new Error('"' + was + '" 글감을 시트에서 찾지 못했습니다. 새로고침해 주세요.');
   if (found.length > 1) throw new Error('"' + was + '" 글감이 시트에 ' + found.length + '줄 있습니다. 하나만 남겨 주세요.');
-  return found[0];
+  return { tab, row: found[0] };
 }
 
-/** 다른 줄에 이미 있는 글감이면 멈춘다. */
-function unique_(tabs, keyword, own) {
+/** 리뷰형·체험형 두 탭에 이미 있는 글감이면 멈춘다. */
+function unique_(tabs, keyword) {
   const word = String(keyword).trim();
-  const taken = tabs.some((tab) => tabRows_(tab).some((r) =>
-    r[KEYWORD].trim() === word && !(own && own.tab.kind === tab.kind && own.row._line === r._line)));
+  const taken = tabs.filter((tab) => tab.kind !== '정보형').some((tab) => tabRows_(tab).some((r) => r[KEYWORD].trim() === word));
   if (taken) throw new Error('같은 글감이 이미 있습니다: ' + word);
 }
 
@@ -314,44 +314,19 @@ function writeValues_(sheet, head, line, values) {
 
 function tabOf_(tabs, kind) {
   const tab = tabs.filter((t) => t.kind === kind)[0];
-  if (!tab) throw new Error('형식은 리뷰형이나 체험형이어야 합니다: ' + kind);
+  if (!tab) throw new Error('모르는 형식입니다: ' + kind);
   return tab;
 }
 
+/** 새 글감은 '쓰기' 로 넣는다. 예약 실행(/sheet)이 가져가 쓴다. */
 function appAdd_(q) {
   const tabs = blogSheets_(q.blog);
+  if (q.values['형식'] === '정보형') throw new Error('정보형 글감은 앱에서 추가하지 않습니다.');
   if (!String(q.values[KEYWORD] || '').trim()) throw new Error('키워드가 비어 있습니다.');
   const tab = tabOf_(tabs, q.values['형식']);
   unique_(tabs, q.values[KEYWORD]);
-  writeValues_(tab.sheet, tab.head, nextLine_(tab.sheet), Object.assign({ '상태': '대기' }, q.values));
+  writeValues_(tab.sheet, tab.head, nextLine_(tab.sheet), Object.assign({}, q.values, { '상태': '쓰기' }));
   return {};
-}
-
-function appUpdate_(q) {
-  const tabs = blogSheets_(q.blog);
-  const own = findRow_(tabs, q);
-  const { tab, row } = own;
-  if (KEYWORD in q.values) {
-    if (!String(q.values[KEYWORD]).trim()) throw new Error('키워드가 비어 있습니다.');
-    unique_(tabs, q.values[KEYWORD], own);
-  }
-  const to = '형식' in q.values ? tabOf_(tabs, q.values['형식']) : tab;
-  if (to !== tab) checkSameColumns_(tab.sheet, to.sheet);
-  writeValues_(tab.sheet, tab.head, row._line, q.values);
-  if (to !== tab) moveRow_(tab.sheet, row._line, to.sheet);
-  return {};
-}
-
-function checkSameColumns_(from, to) {
-  if (JSON.stringify(headers_(from)) !== JSON.stringify(headers_(to))) {
-    throw new Error('두 탭의 열이 달라 옮기지 못합니다. 열 순서를 같게 맞춰 주세요.');
-  }
-}
-
-/** 형식을 바꾼 줄을 다른 형식의 탭 끝으로 옮긴다. */
-function moveRow_(from, line, to) {
-  from.getRange(line, 1, 1, from.getLastColumn()).copyTo(to.getRange(nextLine_(to), 1));
-  from.deleteRow(line);
 }
 
 function childFolder_(parent, name) {
@@ -359,25 +334,87 @@ function childFolder_(parent, name) {
   return found.hasNext() ? found.next() : parent.createFolder(name);
 }
 
-/** 완성본(.html)은 글 제목 폴더에, 작업 파일(.zip)은 작업 파일 폴더에 올리고 줄을 갱신한다. 같은 제목의 옛 폴더는 지우지 않고 옮긴다. */
+function linkedFile_(link) {
+  const id = String(link || '').match(/(?:\/d\/|[?&]id=)([\w-]+)/) || String(link || '').match(/\/f\/([\w-]+)/);
+  return id ? DriveApp.getFileById(id[1]) : null;
+}
+
+function blogFolder_(blog) {
+  const parents = DriveApp.getFileById(SpreadsheetApp.getActive().getId()).getParents();
+  if (!parents.hasNext()) throw new Error('시트가 들어 있는 드라이브 폴더를 찾지 못했습니다.');
+  return childFolder_(parents.next(), blog);
+}
+
+/** 작업 파일(.zip) 중에서 이 완성본이 들어 있는 것. 같은 글을 여러 번 저장했으면 가장 새 것. */
+function workFile_(blog, htmlName) {
+  const files = childFolder_(blogFolder_(blog), WORK_FOLDER).getFiles();
+  const zips = [];
+  while (files.hasNext()) {
+    const file = files.next();
+    if (/\.zip$/i.test(file.getName())) zips.push(file);
+  }
+  zips.sort((a, b) => b.getDateCreated() - a.getDateCreated());
+  return zips.filter((file) => Utilities.unzip(file.getBlob().setContentType('application/zip'))
+    .some((part) => part.getName().split('/').pop() === htmlName))[0] || null;
+}
+
+/** 그 글감 줄에 연결된 파일만 내려준다. which: html(완성본) · images(이미지 묶음) · work(작업 파일) */
+function appFile_(q) {
+  const { row } = findRow_(q);
+  let file = linkedFile_(q.which === 'images' ? row['글 이미지'] : row['글 파일']);
+  if (file && q.which === 'work') file = workFile_(q.blog, file.getName());
+  if (!file) throw new Error(q.which === 'work' ? '이 글의 작업 파일을 드라이브에서 찾지 못했습니다.' : '시트에 파일 링크가 없습니다.');
+  return { name: file.getName(), base64: Utilities.base64Encode(file.getBlob().getBytes()), link: row['글 파일'] };
+}
+
+function blob_(part, type) {
+  return Utilities.newBlob(Utilities.base64Decode(part.base64), type, part.name);
+}
+
+/** 고친 글을 다시 저장한다. 완성본·이미지는 글 제목 폴더에, 작업 파일은 작업 파일 폴더에. 옛 글 폴더는 지우지 않고 옮긴다. */
 function appPublish_(q) {
-  const { tab, row } = findRow_(blogSheets_(q.blog), q);
+  const { tab, row } = findRow_(q);
   const { sheet, head } = tab;
   for (const name of ['글 제목', '글 파일', '검토 점수', '완성일']) {
     if (!head[name]) throw new Error('시트에 "' + name + '" 열이 없습니다.');
   }
-  const parents = DriveApp.getFileById(SpreadsheetApp.getActive().getId()).getParents();
-  if (!parents.hasNext()) throw new Error('시트가 들어 있는 드라이브 폴더를 찾지 못했습니다.');
-  const folder = childFolder_(parents.next(), q.blog);
-  childFolder_(folder, WORK_FOLDER).createFile(Utilities.newBlob(Utilities.base64Decode(q.zip.base64), 'application/zip', q.zip.name));
+  if (!q.force && String(row['글 파일'] || '') !== String(q.base || '')) {
+    throw new Error('다른 곳에서 먼저 저장한 글입니다.');
+  }
+  const folder = blogFolder_(q.blog);
+  childFolder_(folder, WORK_FOLDER).createFile(blob_(q.zip, 'application/zip'));
   const title = q.html.name.replace(/\.html$/, '');
-  const old = folder.getFoldersByName(title);
-  while (old.hasNext()) old.next().moveTo(childFolder_(folder, OLD_FOLDER));
-  const file = folder.createFolder(title).createFile(Utilities.newBlob(Utilities.base64Decode(q.html.base64), 'text/html', q.html.name));
+  const before = linkedFile_(row['글 파일']);
+  const titles = [title].concat(before ? [before.getName().replace(/\.html$/, '')] : []);
+  Array.from(new Set(titles)).forEach((name) => {
+    const old = folder.getFoldersByName(name);
+    while (old.hasNext()) old.next().moveTo(childFolder_(folder, OLD_FOLDER));
+  });
+  const post = folder.createFolder(title);
+  const file = post.createFile(blob_(q.html, 'text/html'));
+  if (q.images && head['글 이미지']) {
+    const bundle = blob_(q.images, 'application/zip');
+    Utilities.unzip(bundle).forEach((png) => post.createFile(png));
+    const saved = post.createFile(bundle);
+    sheet.getRange(row._line, head['글 이미지'])
+      .setFormula('=HYPERLINK("https://drive.google.com/uc?export=download&id=' + saved.getId() + '","받기")');
+  }
   const done = row['상태'] === '발행 완료' ? '발행 완료' : '발행 대기';
   writeValues_(sheet, head, row._line, { '글 제목': q.title, '상태': done });
   sheet.getRange(row._line, head['글 파일']).setFormula('=HYPERLINK("' + file.getUrl() + '","열기")');
-  sheet.getRange(row._line, head['검토 점수']).setValue(q.score === null || q.score === undefined ? '' : q.score);
+  if (q.score !== null && q.score !== undefined) sheet.getRange(row._line, head['검토 점수']).setValue(q.score);
   sheet.getRange(row._line, head['완성일']).setValue(Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'));
   return { url: file.getUrl(), status: done };
+}
+
+/** 네이버에 올린 글. 앱이 바꾼 값은 onEdit 을 부르지 않으므로 발행일을 여기서 적는다. */
+function appDone_(q) {
+  const { tab, row } = findRow_(q);
+  if (row['상태'] !== '발행 대기') throw new Error('발행 대기 글만 발행 완료로 바꿀 수 있습니다. 새로고침해 주세요.');
+  writeValues_(tab.sheet, tab.head, row._line, { '상태': '발행 완료' });
+  if (tab.head['발행일']) {
+    const cell = tab.sheet.getRange(row._line, tab.head['발행일']);
+    if (cell.getValue() === '') cell.setValue(Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'));
+  }
+  return {};
 }

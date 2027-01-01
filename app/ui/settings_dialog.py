@@ -49,7 +49,7 @@ class SettingsDialog(QDialog):
         row.addWidget(self.claude_path)
         row.addWidget(button("찾기", slot=self._browse))
         gf.addRow("테마", self.theme)
-        gf.addRow("제목·글쓰기 모델", self.model)
+        gf.addRow("고치기 모델", self.model)
         gf.addRow("Claude 경로", row)
         gf.addRow("구독 인증", text(auth_message, "muted", wrap=True))
 

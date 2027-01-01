@@ -59,7 +59,9 @@ def pack(folder):
     return 0
 
 
-def unpack(archive):
+def extract(archive, suffix=False):
+    """작업 파일 zip 을 output/ 아래에 되살리고 폴더를 돌려준다. 문제가 있으면 ValueError. (앱도 이 함수를 쓴다)
+    suffix=True 면 같은 이름 폴더가 있을 때 -2, -3 … 을 붙인다."""
     with zipfile.ZipFile(archive) as z:
         names = [i.filename for i in z.infolist() if not i.is_dir()]
         parts = [PurePosixPath(n).parts for n in names]
@@ -67,16 +69,25 @@ def unpack(archive):
         ok = names and all(len(p) == 2 and ".." not in p and "\\" not in n and (n.endswith((".md", ".html")) or p[-1] == "images.json")
                            for n, p in zip(names, parts)) and len({p[0] for p in parts}) == 1
         if not ok or parts[0][0] in ("/", "."):
-            print("❌ 글 작업 파일 형식이 아닙니다. 풀지 않았습니다.")
-            return 1
-        folder = OUTPUT / parts[0][0]
+            raise ValueError("글 작업 파일 형식이 아닙니다. 풀지 않았습니다.")
+        folder, n_ = OUTPUT / parts[0][0], 2
+        while suffix and folder.exists():
+            folder, n_ = OUTPUT / f"{parts[0][0]}-{n_}", n_ + 1
         if folder.exists():
-            print(f"❌ 이미 있는 폴더입니다. 덮어쓰지 않았습니다: {folder.relative_to(ROOT)}")
-            return 1
+            raise ValueError(f"이미 있는 폴더입니다. 덮어쓰지 않았습니다: {folder.relative_to(ROOT)}")
         folder.mkdir(parents=True)
         for n, p in zip(names, parts):
             (folder / p[1]).write_bytes(z.read(n))
-    print(f"✅ 되살림: {folder.relative_to(ROOT)} (파일 {len(names)}개)")
+    return folder
+
+
+def unpack(archive):
+    try:
+        folder = extract(archive)
+    except ValueError as e:
+        print(f"❌ {e}")
+        return 1
+    print(f"✅ 되살림: {folder.relative_to(ROOT)} (파일 {len(list(folder.iterdir()))}개)")
     return 0
 
 

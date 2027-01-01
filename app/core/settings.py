@@ -29,7 +29,7 @@ def _write(path, data: dict) -> None:
 @dataclass
 class AppSettings:
     theme: str = "dark"            # "dark" | "light"
-    chat_model: str = "sonnet"     # 제목·글쓰기 대화 모델. 빈 값이면 Claude Code 기본값. (검토는 .claude/agents/reviewer.md 의 model:)
+    chat_model: str = "sonnet"     # 고치기 대화 모델. 빈 값이면 Claude Code 기본값.
     claude_path: str = ""          # 비우면 자동 탐색
     last_email: str = ""           # 로그인 화면에 미리 채울 이메일 (비밀번호는 저장하지 않음)
     last_blog: str = ""            # 마지막으로 고른 블로그 = 시트 탭 이름

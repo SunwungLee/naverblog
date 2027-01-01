@@ -13,7 +13,6 @@ from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from core.paths import ICON_FILE, PROJECT_ROOT, ensure_dirs  # noqa: E402
 from core.settings import AppSettings  # noqa: E402
-from ui.login_dialog import LoginDialog  # noqa: E402
 from ui.main_window import MainWindow  # noqa: E402
 from ui.themes import apply_theme  # noqa: E402
 
@@ -39,13 +38,7 @@ def main() -> int:
     settings = AppSettings.load()
     apply_theme(app, settings.theme)
 
-    # 1) 로그인 화면: 구독 로그인이 이미 돼 있으면 바로 통과
-    login = LoginDialog(settings)
-    if not login.exec() or not login.status or not login.status.ok:
-        return 0
-
-    # 2) 메인 창
-    window = MainWindow(app, auth=login.status, settings=settings)
+    window = MainWindow(app, settings)      # Claude 로그인은 [고치기] 를 처음 쓸 때 확인한다
     window.show()
     return app.exec()
 
