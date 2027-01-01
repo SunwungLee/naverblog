@@ -15,6 +15,17 @@ LINK = re.compile(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)")
 MARK = re.compile(r"\[(?:✍️|🖼️|🔗|확인 필요|자료 필요)[^\]]*\]")
 ITEM = re.compile(r"^(?:[-·•]\s+|(\d+)[.)]\s+)(.+)$")
 RULE = re.compile(r"^\|[\s:|-]+\|\s*$")
+END = re.compile(r"""[.!?…](?:\*\*)?["'”’]?(?:\s*\([^)]*\)|\s*\[\d+\])*$""")  # 문장이 끝난 줄
+
+
+def _sentences(lines: list[str]) -> list[list[str]]:
+    """줄들을 문장 단위로 묶는다. 문장 사이에 빈 줄을 넣기 위해서다."""
+    out: list[list[str]] = [[]]
+    for line in lines:
+        out[-1].append(line)
+        if END.search(line) and len(line) >= 8:  # "안녕하세요." 같은 짧은 말은 다음 줄과 붙인다
+            out.append([])
+    return [x for x in out if x]
 
 
 def _part(t: str, sample: str) -> str:
@@ -44,7 +55,7 @@ def _table(lines: list[str], t: str, mark: str) -> str:
 def _body(text: str, t: str) -> str:
     para, item, notice, mark = _part(t, "문장</p>"), _part(t, "· 항목"), _part(t, "고지 문장"), _part(t, "[확인 필요]")
     para = para.replace("{}", "{}</p>")
-    last = para.format("")[: -len("</p>")]  # 목록 마지막 줄은 문단과 같은 여백
+    blank = _part(t, "&nbsp;</p>").replace("{}", "&nbsp;</p>")  # 네이버는 여백(margin)을 버린다. 빈 줄을 실제 문단으로 넣는다
     out = []
     for block in re.split(r"\n\s*\n", text.strip()):
         lines = [x.strip() for x in block.split("\n") if x.strip()]
@@ -53,15 +64,16 @@ def _body(text: str, t: str) -> str:
             n = next((i for i, x in enumerate(lines) if kind(x) != kind(lines[0])), len(lines))
             run, now, lines = lines[:n], kind(lines[0]), lines[n:]
             if now == "표":
-                out.append(_table(run, t, mark))
+                out += [_table(run, t, mark), blank]
             elif now == "목록":
                 rows = [(f"{m[1]}. " if m[1] else "· ") + _inline(m[2], mark) for m in map(ITEM.match, run)]
-                out += [item.format(r) for r in rows[:-1]] + [last + rows[-1] + "</p>"]
+                out += [item.format(r) for r in rows] + [blank]
             elif not out and len(run) == 1 and re.fullmatch(r"\*\*[^*]+\*\*", run[0]) and re.search("수수료|협찬|제공받|대가", run[0]):
-                out.append(notice.format(_inline(run[0].strip("*"), mark)))
+                out += [notice.format(_inline(run[0].strip("*"), mark)), blank]
             else:
-                out.append(para.format("<br>".join(_inline(x, mark) for x in run)))
-    return "\n".join(out)
+                for one in _sentences(run):
+                    out += [para.format("<br>".join(_inline(x, mark) for x in one)), blank]
+    return "\n".join(out[:-1] if out and out[-1] == blank else out)
 
 
 def _image(folder: Path, name: str) -> str:
