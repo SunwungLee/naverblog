@@ -71,19 +71,25 @@ function markFolders(e) {
 
 /**
  * '발행 완료' 면 글 폴더 이름 앞에 표시를 붙이고, 아니면 뗀다. 바꿨으면 1.
- * 글 폴더 = 완성본이 들어 있고, 블로그 이름 폴더 바로 아래에 있는 폴더. 그 밖의 폴더는 건드리지 않는다.
+ * 글 폴더 = 완성본이 들어 있고, <블로그>/<정보·리뷰·체험> 폴더 바로 아래에 있는 폴더. 그 밖의 폴더는 건드리지 않는다.
  */
 function markFolder_(sheet, head, line) {
   const id = sheet.getRange(line, head['글 파일']).getFormula().match(/HYPERLINK\("[^"]*?([-\w]{25,})/i);
   if (!id) return 0;
   const done = String(sheet.getRange(line, head['상태']).getValue()).trim() === '발행 완료';
-  const blog = sheet.getName().replace(/_(정보|리뷰|체험)$/, '');
+  const tab = sheet.getName().match(/^(.+)_(정보|리뷰|체험)$/);
+  if (!tab) return 0;
   try {
     const folders = DriveApp.getFileById(id[1]).getParents();
     if (!folders.hasNext()) return 0;
     const folder = folders.next();
-    const above = folder.getParents();
-    if (!above.hasNext() || above.next().getName() !== blog) return 0;
+    let above = folder;
+    for (const want of [tab[2], tab[1]]) {
+      const parents = above.getParents();
+      if (!parents.hasNext()) return 0;
+      above = parents.next();
+      if (bare_(above.getName()) !== want) return 0;
+    }
     const name = folder.getName();
     const marked = name.indexOf(DONE_MARK) === 0;
     if (done === marked) return 0;
@@ -386,9 +392,29 @@ function appAdd_(q) {
   return {};
 }
 
-function childFolder_(parent, name) {
-  const found = parent.getFoldersByName(name);
-  return found.hasNext() ? found.next() : parent.createFolder(name);
+/** 폴더 이름 앞의 번호(110_, 111_)를 뗀 이름. 번호는 사용자가 정하므로 이름으로만 찾는다. */
+function bare_(name) {
+  return String(name).replace(/^\d+_/, '');
+}
+
+/** 휴지통에 있는 폴더는 건너뛰고, 같은 이름이 둘이면 번호 붙은 폴더를 쓴다. */
+function findFolder_(parent, name) {
+  const all = parent.getFolders();
+  let plain = null;
+  while (all.hasNext()) {
+    const folder = all.next();
+    if (bare_(folder.getName()) !== name || folder.isTrashed()) continue;
+    if (folder.getName() !== name) return folder;
+    plain = plain || folder;
+  }
+  return plain;
+}
+
+/** 꼭 있어야 하는 폴더. 없으면 번호 없는 폴더를 새로 만들지 않고 멈춘다. */
+function needFolder_(parent, name) {
+  const folder = findFolder_(parent, name);
+  if (!folder) throw new Error('드라이브 "' + parent.getName() + '" 안에서 "' + name + '" 폴더를 찾지 못했습니다. (번호는 달라도 됩니다. 예: 110_' + name + ')');
+  return folder;
 }
 
 function linkedFile_(link) {
@@ -399,12 +425,12 @@ function linkedFile_(link) {
 function blogFolder_(blog) {
   const parents = DriveApp.getFileById(SpreadsheetApp.getActive().getId()).getParents();
   if (!parents.hasNext()) throw new Error('시트가 들어 있는 드라이브 폴더를 찾지 못했습니다.');
-  return childFolder_(parents.next(), blog);
+  return needFolder_(parents.next(), blog);
 }
 
 /** 작업 파일(.zip) 중에서 이 완성본이 들어 있는 것. 같은 글을 여러 번 저장했으면 가장 새 것. */
 function workFile_(blog, htmlName) {
-  const files = childFolder_(blogFolder_(blog), WORK_FOLDER).getFiles();
+  const files = needFolder_(blogFolder_(blog), WORK_FOLDER).getFiles();
   const zips = [];
   while (files.hasNext()) {
     const file = files.next();
@@ -446,7 +472,7 @@ function blob_(part, type) {
   return Utilities.newBlob(Utilities.base64Decode(part.base64), type, part.name);
 }
 
-/** 고친 글을 다시 저장한다. 완성본·이미지는 글 제목 폴더에, 작업 파일은 작업 파일 폴더에. 옛 글 폴더는 지우지 않고 옮긴다. */
+/** 고친 글을 다시 저장한다. 완성본·이미지는 형식 폴더(정보·리뷰·체험) 안의 글 제목 폴더에, 작업 파일은 작업 파일 폴더에. 옛 글 폴더는 지우지 않고 옮긴다. */
 function appPublish_(q) {
   const { tab, row } = findRow_(q);
   const { sheet, head } = tab;
@@ -457,15 +483,16 @@ function appPublish_(q) {
     throw new Error('다른 곳에서 먼저 저장한 글입니다.');
   }
   const folder = blogFolder_(q.blog);
-  childFolder_(folder, WORK_FOLDER).createFile(blob_(q.zip, 'application/zip'));
+  const shelf = needFolder_(folder, KIND_TABS[tab.kind].slice(1)); // 정보·리뷰·체험
+  needFolder_(folder, WORK_FOLDER).createFile(blob_(q.zip, 'application/zip'));
   const title = q.html.name.replace(/\.html$/, '');
   const before = linkedFile_(row['글 파일']);
   const titles = [title].concat(before ? [before.getName().replace(/\.html$/, '')] : []);
   Array.from(new Set(titles.concat(titles.map((name) => DONE_MARK + name)))).forEach((name) => {
-    const old = folder.getFoldersByName(name);
-    while (old.hasNext()) old.next().moveTo(childFolder_(folder, OLD_FOLDER));
+    const old = shelf.getFoldersByName(name);
+    while (old.hasNext()) old.next().moveTo(findFolder_(folder, OLD_FOLDER) || folder.createFolder(OLD_FOLDER));
   });
-  const post = folder.createFolder(title);
+  const post = shelf.createFolder(title);
   const file = post.createFile(blob_(q.html, 'text/html'));
   let images = '';
   if (q.images && head['글 이미지']) {
