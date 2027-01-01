@@ -3,6 +3,8 @@
  * 1) 시트 메뉴 [블로그 도구] 에서 네이버 월 검색량과 연관 검색어를 채운다.
  * 2) PC 앱(app/)이 글감 탭을 읽고 쓰고, 완성본을 드라이브에 저장하는 연결 창구(doPost)가 된다. 설치: app/README.md
  *
+ * 3) 상태를 '발행 완료' 로 바꾸면 발행일을 자동으로 적는다. (onEdit)
+ *
  * - 네이버 검색광고 API(공식) 의 키워드 도구를 쓴다. 네이버 화면을 긁어 오지 않는다.
  * - 키는 사용자 본인의 구글 계정(UserProperties)에만 저장한다. 시트·저장소·AI 에는 남지 않는다.
  * - 블로그 탭(2행에 번호·상태·글감 (검색어) 제목이 있는 탭. 예: 글로리파파_정보, 글로리파파) 전부에서 상태가 대기·쓰기인 줄만 채운다.
@@ -21,6 +23,20 @@ function onOpen() {
     .addSeparator()
     .addItem('3. 앱 연결 키 만들기', 'makeAppKey')
     .addToUi();
+}
+
+/** 상태를 '발행 완료' 로 바꾸면 비어 있는 발행일에 오늘 날짜를 적는다. 이미 적힌 날짜는 고치지 않는다. (저장만 하면 작동) */
+function onEdit(e) {
+  const sheet = e.range.getSheet();
+  const head = headers_(sheet);
+  const status = head['상태'];
+  const date = head['발행일'];
+  if (!status || !date || status < e.range.getColumn() || status > e.range.getLastColumn()) return;
+  const today = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+  for (let line = Math.max(3, e.range.getRow()); line <= e.range.getLastRow(); line++) {
+    const cell = sheet.getRange(line, date);
+    if (String(sheet.getRange(line, status).getValue()).trim() === '발행 완료' && cell.getValue() === '') cell.setValue(today);
+  }
 }
 
 function saveKeys() {
