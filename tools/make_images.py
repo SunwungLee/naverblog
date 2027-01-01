@@ -23,10 +23,10 @@ SIZE = 1080
 # ── 고정 값 ──────────────────────────────────────────────
 SERIES = "아빠의 육아 노트"
 SIGN = "GloryPAPA 영광아빠"
-COLORS = {  # 분류 → (강조색, 형광펜)
-    "지원제도": ("#C4643B", "#F7C9A8"),
-    "건강·발달": ("#6F7F4F", "#D6DFB8"),
-    "시기·방법": ("#3F5A7A", "#C3D5EA"),
+COLORS = {  # 분류 → (강조색, 형광펜, 대표 바탕, 본문 바탕). 블로그 대문의 파스텔 톤
+    "지원제도": ("#7D63A8", "#E0D3F0", "#D4C4E4", "#F4F0F9"),  # 라벤더
+    "건강·발달": ("#4F8562", "#D3E8D2", "#BEDBC0", "#EFF6EF"),  # 세이지
+    "시기·방법": ("#327C95", "#CBE8F1", "#BCE0EC", "#EEF7FA"),  # 하늘
 }
 # 펜 그림 (320×240, 선 굵기 5). {c} = 강조색
 DRAWINGS = {
@@ -64,19 +64,24 @@ def box(x: int, y: int, w: int, body: str, style: str = "", cls: str = "fit") ->
     return f'<div class="a {cls}" style="left:{x}px;top:{y}px;width:{w}px;{style}">{body}</div>'
 
 
-def page(accent: str, marker: str, body: str, basis: str) -> str:
+def page(kind: str, body: str, basis: str, is_cover: bool) -> str:
+    accent, marker, cover_bg, body_bg = COLORS[kind]
     faces = "".join(
         f"@font-face{{font-family:{fam};font-weight:{w};src:url('{(FONTS / f).as_uri()}')}}"
         for fam, w, f in (("P", 400, "Pretendard-Regular.woff2"), ("P", 800, "Pretendard-ExtraBold.woff2"),
                           ("G", 700, "gaegu-latin-700-normal.woff2"), ("K", 700, "gaegu-korean-700-normal.woff2"))
     )
     css = faces + f"""*{{margin:0;padding:0;box-sizing:border-box}}
-html,body{{width:{SIZE}px;height:{SIZE}px;overflow:hidden;background:#F6F1E7;color:#2B2A28;font-family:P;word-break:keep-all}}
+html,body{{width:{SIZE}px;height:{SIZE}px;overflow:hidden;background:{cover_bg if is_cover else body_bg};color:#2B2A28;font-family:P;word-break:keep-all}}
 .a{{position:absolute}}.fit{{white-space:nowrap;overflow:hidden}}.h{{font-family:G,K;font-weight:700}}
 .c{{color:{accent}}}.b{{font-weight:800}}
 .hl{{background:linear-gradient(transparent 58%,{marker} 58%,{marker} 94%,transparent 94%);padding:0 6px;margin:0 -6px}}"""
-    paper = ('<div class="a" style="left:64px;top:76px;width:952px;height:940px;background:#FFFDF8;box-shadow:0 6px 24px rgba(70,55,30,.10)"></div>'
-             '<div class="a" style="left:430px;top:52px;width:220px;height:54px;background:rgba(214,190,142,.6);transform:rotate(-2.5deg)"></div>')
+    paper = '<div class="a" style="left:64px;top:76px;width:952px;height:940px;background:#FFFEFC;box-shadow:0 6px 24px rgba(50,45,60,.10)"></div>'
+    if is_cover:  # 테이프와 동그라미는 대표에만. 동그라미는 다른 두 분류의 바탕색
+        dots = [c[2] for k, c in COLORS.items() if k != kind]
+        paper += (f'<div class="a" style="left:430px;top:52px;width:220px;height:54px;background:{accent};opacity:.35;transform:rotate(-2.5deg)"></div>'
+                  f'<div class="a" style="left:958px;top:118px;width:96px;height:96px;border-radius:50%;background:{dots[0]}"></div>'
+                  f'<div class="a" style="left:28px;top:790px;width:72px;height:72px;border-radius:50%;background:{dots[1]}"></div>')
     stamp = box(628, 946, 324, f"{basis} 기준", "font-size:26px;color:#8B8478;text-align:right")
     # 글자가 칸을 넘으면 body 에 표시를 남긴다
     check = """<script>document.fonts.ready.then(()=>{const o=[...document.querySelectorAll('.fit')]
@@ -187,7 +192,7 @@ def main() -> None:
     kind = data.get("분류", "")
     if kind not in COLORS:
         sys.exit(f"'분류' 는 {', '.join(COLORS)} 중 하나")
-    accent, marker = COLORS[kind]
+    accent = COLORS[kind][0]
     basis = text(data, "기준", 14, "공통")
     pages = [("00-대표", cover(data.get("대표") or {}, kind, accent))]
     body = items(data, "본문", 1, 5, "공통")
@@ -204,7 +209,7 @@ def main() -> None:
         made = []
         for name, content in pages:
             src = Path(tmp) / f"{name}.html"
-            src.write_text(page(accent, marker, content, basis).replace("var(--c)", accent), encoding="utf-8")
+            src.write_text(page(kind, content, basis, name.endswith("대표")).replace("var(--c)", accent), encoding="utf-8")
             over = re.search(r'data-over="([^"]*)"', run(browser, tmp, src, "--dump-dom"))
             if not over:
                 sys.exit(f"{name}: 브라우저가 화면을 그리지 못했어요")
