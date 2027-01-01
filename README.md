@@ -44,10 +44,10 @@
 | `prompts/` | 글쓰기 지침 (공통, 블로그별, 글 형식별, 조사, 글쓰기, 좋은 글 예시) | ✅ 사용자 |
 | `run_app.bat`, `app/` | PC 앱 (PyQt6. 구글 시트 + Claude Code) | 개발자 |
 | `tools/` | 공식 원문 읽기, 점검·최종본 만들기, 정보형 이미지, 보관용 압축, 시트에 붙이는 스크립트(`sheet-tools.gs`) | 개발자 |
-| `templates/` | 최종본 HTML 템플릿 (고정 포맷 v6) | 요청 시에만 |
-| `.claude/`, `CLAUDE.md` | 작업 규칙·명령·에이전트·스킬·권한 설정 | 개발자 |
+| `templates/` | 최종본 HTML 템플릿 (고정 포맷 v7) | 요청 시에만 |
+| `.claude/`, `CLAUDE.md` | 요청 안내판·명령·안내서·에이전트·권한 설정 | 개발자 |
 | `docs/` | 설계 결정, 구조, 검증 기록, 다음 할 일 | 개발자 |
 | `output/` | 글마다 폴더 하나 (작업 파일과 최종본). git 에 올리지 않음 | 자동 생성 |
 
 ## 다음 세션(개발)을 시작할 때
-[docs/README.md](./docs/README.md) 부터 읽으세요.
+[docs/README.md](./docs/README.md) 에서 할 일에 맞는 문서만 골라 읽으세요.

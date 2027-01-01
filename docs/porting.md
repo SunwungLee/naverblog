@@ -15,10 +15,10 @@ CLAUDE.md
 run_app.bat            ← PC 앱 실행 (처음이면 설치까지)
 docs/
 prompts/               (01-공통지침.md, 02-블로그/, 03-글형식/, 04-조사지침.md, 05-글쓰기지침.md, 06-좋은글예시/, 07-이미지지침.md)
-tools/                 (원문 읽기, 점검·최종본 만들기, 정보형 이미지, 보관용 압축, sheet-tools.gs)
-templates/             (naver-post.html v6 + naver-post.md)
+tools/                 (원문 읽기, 단계별 지침 모으기, 점검·최종본 만들기, 정보형 이미지, 보관용 압축, sheet-tools.gs)
+templates/             (naver-post.html v7 + naver-post.md)
 output/.gitkeep
-.claude/               (settings.json, hooks, commands, rules, agents, skills 전부)
+.claude/               (settings.json, hooks, commands, guides, agents 전부)
 app/                   (PC 앱. .venv/ 와 data/ 는 빼고 복사. data/secrets.samples.json 만 함께 → 새 PC 에서 run_app.bat 이 설치)
 ```
 
@@ -31,7 +31,7 @@ app/                   (PC 앱. .venv/ 와 data/ 는 빼고 복사. data/secrets
 3. `/agents` → researcher, title-writer, planner, blog-writer, reviewer 5개
 4. `/` 입력 → `blog`, `blog-step`, `ideas`, `expand`, `sheet` 명령이 목록에 보이는지
 5. `/permissions` → `.env` 차단 규칙이 보이는지
-6. 짧은 주제로 1편 돌려 `output/날짜-주제/` 에 00~05 파일과 최종본이 생기는지. 정보형은 `00-대표.png` 같은 이미지도 생기는지 (Chrome 이나 Edge 필요) (최종본은 `글 제목.html`, 첫 줄 다음에 `<!-- naver-post-template v6 -->`)
+6. 짧은 주제로 1편 돌려 `output/날짜-주제/` 에 00~05 파일, `지침/` 폴더, 최종본이 생기는지. 정보형은 `00-대표.png` 같은 이미지도 생기는지 (Chrome 이나 Edge 필요) (최종본은 `글 제목.html`, 첫 줄 다음에 `<!-- naver-post-template v7 -->`)
 7. `글 제목.html` 더블클릭 → 섹션별 [소제목 복사](네이버 소제목 서식)·[본문 복사] → 네이버 에디터에 붙여넣어 소제목·표가 유지되는지
 8. `run_app.bat` 더블클릭 → 설정에 웹 앱 주소와 연결 키를 넣고 [연결 확인] (이미 배포한 주소와 키를 그대로 쓴다. 키를 새로 만들면 예전 PC 의 키는 막힌다)
 9. `/ideas`·`/expand`·`/sheet` 를 쓰려면 Claude 에 구글 드라이브·시트가 연결되어 있는지
@@ -41,8 +41,8 @@ app/                   (PC 앱. .venv/ 와 data/ 는 빼고 복사. data/secrets
 | 항목 | 위치 | 비고 |
 |---|---|---|
 | 블로그 정보·말투 | `prompts/02-블로그/이름.md` | 새 블로그에 맞게. 모든 블로그 공통은 `01-공통지침.md` |
-| 후킹 유형 26개 | `.claude/skills/title-generation/hook-types.md` | 원본 목록으로 교체 권장 |
-| 검토 배점·합격선 | 배점: `.claude/skills/seo-review/checklist.md` / 합격선: `prompts/05-글쓰기지침.md` 의 `## 검토` | 합격선은 이 한 곳에서만 관리 |
+| 후킹 유형 26개 | `.claude/guides/표-후킹유형.md` | 원본 목록으로 교체 권장 |
+| 검토 배점·합격선 | 배점: `.claude/guides/표-검토배점.md` / 합격선: `prompts/05-글쓰기지침.md` 의 `## 검토` | 합격선은 이 한 곳에서만 관리 |
 | 권한 | `.claude/settings.json` | 팀 공유 시 그대로, 개인 설정은 `settings.local.json` |
 
 ## 4. 주의
