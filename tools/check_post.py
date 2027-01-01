@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from build_post import LINK, build, mark_stale
+from build_post import LINK, build, mark_stale, captures
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = ROOT / "templates" / "naver-post.html"
@@ -95,6 +95,21 @@ def check_draft(body: str, keyword: str, kind: str, paid: bool) -> list[str]:
     return bad
 
 
+def check_captures(d: Path) -> list[str]:
+    """정보형의 '## 캡처할 곳'. 주소는 조사에 있는 것만 쓴다. (지어낸 주소를 막는다)"""
+    rows = captures(read(d / "04-draft.md").partition("\n---")[2])
+    if not rows:
+        return ["⚠️ '## 캡처할 곳' 목록이 없음 (새 정보형 글은 초안의 '---' 아래에 적는다)"]
+    research = read(d / "01-research.md") if (d / "01-research.md").exists() else None
+    bad = []
+    for r in rows:
+        if len(r) != 4 or not all(r) or not r[2].startswith(("https://", "http://")):
+            bad.append(f"❌ 캡처할 곳은 '- 소제목 | 기관 「자료」 | 주소 | 찾을 곳' 으로 적는다: {' | '.join(r)[:60]}")
+        elif research is not None and not re.search(re.escape(r[2]) + r"(?![\w=&%/?#-])", research):  # 주소의 앞부분만 같은 것은 안 된다
+            bad.append(f"❌ 캡처할 곳의 주소가 01-research.md 에 없음: {r[2][:80]}")
+    return bad
+
+
 def check_images(d: Path, body: str) -> list[str]:
     """정보형의 대표 이미지·인포그래픽을 images.json 으로 만든다. 본문 이미지는 마무리를 뺀 소제목마다 1장."""
     spec = d / "images.json"
@@ -135,7 +150,7 @@ def check_final(final: str, body: str) -> list[str]:
             bad.append(f'❌ id="{i}" 가 1개가 아님')
     if 'id="content"' not in final:
         return bad
-    c = final[final.index('id="content"'):].split("<script>")[0]
+    c = final[final.index('id="content"'):].split("<script>")[0].split('<div class="proof">')[0]
     if final.count('class="sec-title"') != body.count("■"):
         bad.append("❌ 소제목 수가 초안과 다름")
     if m := re.search(r"발행 전 확인 사항|수정 내역|출처:|참고 자료|\[\d+\]", c):
@@ -222,7 +237,7 @@ def check(d: Path, keyword: str = "", do_finish: bool = False) -> tuple[list[str
     paid = memo.exists() and is_paid(read(memo))
     bad = check_draft(body, keyword, kind, paid)
     if kind == "정보형":
-        bad += check_images(d, body)
+        bad += check_captures(d) + check_images(d, body)
     if do_finish and not any(b.startswith("❌") for b in bad):
         build(d)
     final = find_final(d)

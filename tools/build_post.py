@@ -75,6 +75,27 @@ def _body(text: str, t: str) -> str:
     return "\n".join(out[:-1] if out and out[-1] == blank else out)
 
 
+def captures(memo: str) -> list[list[str]]:
+    """'---' 아래 '## 캡처할 곳' 의 '- 소제목 | 기관 「자료」 | 주소 | 찾을 곳' 줄들."""
+    part = re.search(r"^##\s*캡처할 곳[ \t]*\n(.*?)(?=^##\s|\Z)", memo, re.M | re.S)
+    return [[c.strip() for c in m[1].split("|")] for m in re.finditer(r"^-\s+(.+)$", part[1] if part else "", re.M)]
+
+
+def _proof(memo: str, t: str) -> str:
+    """사람이 직접 캡처하러 갈 곳 목록. 본문(#content) 밖에 두어 복사되지 않는다."""
+    rows = [r for r in captures(memo) if len(r) == 4]
+    if not rows:
+        return ""
+    item = re.search(r'^<li>.*</li>$', t, re.M)[0]
+    out = []
+    for where, source, url, spot in rows:
+        url = html.escape(url if url.startswith(("https://", "http://")) else "")
+        out.append(item.replace("{소제목}", html.escape(where)).replace("{자료}", html.escape(source))
+                   .replace("{주소}", url).replace("{찾을 곳}", html.escape(spot)))
+    head = re.search(r'^<div class="proof">.*$', t, re.M)[0]
+    return head + "\n<ol>\n" + "\n".join(out) + "\n</ol>\n</div>"
+
+
 def build(folder: Path) -> Path:
     t = TEMPLATE.read_text(encoding="utf-8")
     raw = (folder / "04-draft.md").read_text(encoding="utf-8").replace("\r\n", "\n")
@@ -95,7 +116,7 @@ def build(folder: Path) -> Path:
     content = "\n\n".join(blocks)
     version = re.search(r"<!-- naver-post-template v\d+ -->", t)[0]
     page = re.sub(r"<!--.*?-->\n?", "", t, flags=re.S).replace("<!DOCTYPE html>\n", f"<!DOCTYPE html>\n{version}\n", 1)
-    page = page.replace("{{제목}}", title).replace("{{섹션들}}", content)
+    page = page.replace("{{제목}}", title).replace("{{섹션들}}", content).replace("{{캡처목록}}", _proof(memo, t))
     page = re.sub(r"\{\{#태그[^}]*\}\}", lambda _: html.escape(tags[1].strip(), quote=False), page)
     out = folder / "06-final.html"
     out.write_text(page, encoding="utf-8")
