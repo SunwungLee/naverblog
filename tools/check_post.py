@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import argparse
 import html
+import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -90,6 +93,26 @@ def check_draft(body: str, keyword: str, kind: str, paid: bool) -> list[str]:
         if w in plain:
             bad.append(f"⚠️ 조사 메모 같은 표현 \"{w}\"")
     return bad
+
+
+def check_images(d: Path, body: str) -> list[str]:
+    """정보형의 대표 이미지·인포그래픽을 images.json 으로 만든다. 본문 이미지는 마무리를 뺀 소제목마다 1장."""
+    spec = d / "images.json"
+    if not spec.is_file():
+        return ["❌ images.json 이 없음 (정보형은 prompts/07-이미지지침.md 대로 만든다)"]
+    heads = [h for h in re.findall(r"^■\s*(.+)$", body, re.M) if not h.startswith("마무리")]
+    try:
+        n = len(json.loads(spec.read_text(encoding="utf-8-sig"))["본문"])
+    except (ValueError, KeyError, TypeError):
+        n = None  # 형식이 틀리면 아래 도구가 어디가 틀렸는지 알려 준다
+    if n is not None and n != len(heads):
+        return [f"❌ images.json 의 본문 이미지 {n}개 ≠ 소제목 {len(heads)}개 (소제목마다 1개, 마무리 제외)"]
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "make_images.py"), str(d)], capture_output=True,
+                       encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    if r.returncode:
+        return [f"❌ 이미지: {x}" for x in r.stderr.strip().split("\n")]
+    print(f"- 이미지 {len(r.stdout.split(chr(10))) - 1}장 만듦 (images/)")
+    return []
 
 
 def block(s: str, tag: str) -> str:
@@ -198,6 +221,8 @@ def check(d: Path, keyword: str = "", do_finish: bool = False) -> tuple[list[str
     kind = m[1] if m else ""
     paid = memo.exists() and is_paid(read(memo))
     bad = check_draft(body, keyword, kind, paid)
+    if kind == "정보형":
+        bad += check_images(d, body)
     if do_finish and not any(b.startswith("❌") for b in bad):
         build(d)
     final = find_final(d)

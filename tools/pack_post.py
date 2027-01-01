@@ -25,7 +25,7 @@ def make_zip(folder):
     folder = folder.resolve()
     if folder.parent != OUTPUT or not folder.is_dir():
         raise ValueError("output/ 바로 아래의 글 폴더만 보관합니다.")
-    files = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix in (".md", ".html"))
+    files = sorted(p for p in folder.iterdir() if p.is_file() and (p.suffix in (".md", ".html") or p.name == "images.json"))
     posts = [p for p in files if p.suffix == ".html" and p.name != "06-final.html"]
     if len(posts) != 1:
         raise ValueError(f"완성본(글 제목.html)이 1개여야 합니다. 지금 {len(posts)}개.")
@@ -52,7 +52,7 @@ def unpack(archive):
         names = [i.filename for i in z.infolist() if not i.is_dir()]
         parts = [PurePosixPath(n).parts for n in names]
         # 폴더 하나 + 글 파일만 받는다. (밖으로 나가는 경로를 막는다)
-        ok = names and all(len(p) == 2 and ".." not in p and "\\" not in n and n.endswith((".md", ".html"))
+        ok = names and all(len(p) == 2 and ".." not in p and "\\" not in n and (n.endswith((".md", ".html")) or p[-1] == "images.json")
                            for n, p in zip(names, parts)) and len({p[0] for p in parts}) == 1
         if not ok or parts[0][0] in ("/", "."):
             print("❌ 글 작업 파일 형식이 아닙니다. 풀지 않았습니다.")

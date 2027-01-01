@@ -220,6 +220,8 @@ def run(browser: str, profile: str, src: Path, *args: str) -> str:
 
 
 def main() -> None:
+    for s in (sys.stdout, sys.stderr):
+        s.reconfigure(encoding="utf-8", errors="replace")
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     folder = Path(sys.argv[1]).resolve()
