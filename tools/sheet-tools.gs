@@ -157,7 +157,7 @@ function fillSheet_(sheet, keys, today, related) {
   for (let i = 2; i < rows.length; i++) {
     const keyword = String(rows[i][head['글감 (검색어)'] - 1]).trim();
     const status = rows[i][head['상태'] - 1];
-    if (!keyword || (status !== '대기' && status !== '쓰기')) continue;
+    if (!keyword || ['추천', '대기', '쓰기'].indexOf(status) < 0) continue;
     const result = lookup_(keyword, keys);
     if (result.error) return { done, error: result.error };
     const cell = sheet.getRange(i + 1, head[VOLUME]);
