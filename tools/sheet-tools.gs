@@ -7,7 +7,7 @@
  *
  * - 네이버 검색광고 API(공식) 의 키워드 도구를 쓴다. 네이버 화면을 긁어 오지 않는다.
  * - 키는 사용자 본인의 구글 계정(UserProperties)에만 저장한다. 시트·저장소·AI 에는 남지 않는다.
- * - 블로그 탭(2행에 상태·글감 (검색어) 제목이 있는 탭. 예: 글로리파파_정보, 글로리파파) 전부에서 상태가 대기·쓰기인 줄만 채운다.
+ * - 블로그 탭(2행에 상태·글감 (검색어) 제목이 있는 탭. 예: 글로리파파_정보, 글로리파파_리뷰, 글로리파파_체험) 전부에서 상태가 대기·쓰기인 줄만 채운다.
  */
 const NEEDED = ['상태', '글감 (검색어)'];
 const RELATED_TAB = '검색어 자료';
@@ -169,7 +169,7 @@ function writeRelated_(book, rows) {
 
 // ==================================================================== PC 앱 연결
 // 웹 앱으로 배포하면 앱이 이 주소로 요청을 보낸다. 연결 키가 맞을 때만 일한다.
-// 할 수 있는 일은 네 가지뿐이다: 글감 읽기, 글감 추가, 글감 고치기, 완성본 저장. 지우는 기능은 없다.
+// 할 수 있는 일은 네 가지뿐이다: 글감 읽기, 글감 추가, 글감 고치기, 완성본 저장. 지우는 기능은 없다. (형식을 바꾸면 그 줄을 다른 형식의 탭으로 옮긴다)
 const KEYWORD = '글감 (검색어)';
 const EDITABLE = ['형식', KEYWORD, '내 메모', '글 제목', '상태'];
 const WORK_FOLDER = '작업 파일 (지우지 마세요)';
@@ -218,12 +218,22 @@ function appAction_(q) {
   throw new Error('모르는 요청입니다: ' + q.action);
 }
 
-/** 리뷰형·체험형 탭(블로그 이름과 같은 탭). 정보형 탭은 앱이 고치지 않는다. */
-function blogSheet_(blog) {
-  const sheet = SpreadsheetApp.getActive().getSheetByName(String(blog || ''));
-  const head = sheet ? headers_(sheet) : {};
-  if (!sheet || /_정보$/.test(blog) || !NEEDED.every((name) => head[name])) throw new Error('글감 탭을 찾지 못했습니다: ' + blog);
-  return { sheet, head };
+/** 리뷰형·체험형 탭 두 개(<블로그>_리뷰, <블로그>_체험). 정보형 탭은 앱이 고치지 않는다. */
+const KIND_TABS = { '리뷰형': '_리뷰', '체험형': '_체험' };
+
+function blogSheets_(blog) {
+  return Object.keys(KIND_TABS).map((kind) => {
+    const name = String(blog || '') + KIND_TABS[kind];
+    const sheet = SpreadsheetApp.getActive().getSheetByName(name);
+    const head = sheet ? headers_(sheet) : {};
+    if (!sheet || !NEEDED.every((n) => head[n])) throw new Error('글감 탭을 찾지 못했습니다: ' + name);
+    return { kind, sheet, head };
+  });
+}
+
+/** 탭 하나의 줄. 형식 칸이 비어 있으면 탭 이름으로 채워서 돌려준다. */
+function tabRows_(tab) {
+  return readRows_(tab.sheet).map((r) => Object.assign(r, { '형식': tab.kind }));
 }
 
 function readRows_(sheet) {
@@ -258,25 +268,34 @@ function appList_(q) {
     });
   }
   return {
-    rows: readRows_(blogSheet_(q.blog).sheet),
+    rows: blogSheets_(q.blog).reduce((all, tab) => all.concat(tabRows_(tab)), []),
     info: info ? readRows_(info).map((r) => ({ keyword: r[KEYWORD], title: r['글 제목'] || '' })) : [],
     forms: forms,
   };
 }
 
-/** 글감(검색어)으로 줄을 찾는다. 그래서 한 탭 안에서 같은 글감을 두 번 쓰지 않는다. */
-function findRow_(sheet, q) {
+/** 글감(검색어)으로 줄을 찾는다. 그래서 두 탭을 통틀어 같은 글감을 두 번 쓰지 않는다. */
+function findRow_(tabs, q) {
   const was = String(q.was || '').trim();
-  const found = readRows_(sheet).filter((r) => r[KEYWORD].trim() === was);
+  const found = [];
+  tabs.forEach((tab) => tabRows_(tab).forEach((row) => { if (row[KEYWORD].trim() === was) found.push({ tab, row }); }));
   if (!found.length) throw new Error('"' + was + '" 글감을 시트에서 찾지 못했습니다. 새로고침해 주세요.');
   if (found.length > 1) throw new Error('"' + was + '" 글감이 시트에 ' + found.length + '줄 있습니다. 하나만 남겨 주세요.');
   return found[0];
 }
 
 /** 다른 줄에 이미 있는 글감이면 멈춘다. */
-function unique_(sheet, keyword, line) {
+function unique_(tabs, keyword, own) {
   const word = String(keyword).trim();
-  if (readRows_(sheet).some((r) => r._line !== line && r[KEYWORD].trim() === word)) throw new Error('같은 글감이 이미 있습니다: ' + word);
+  const taken = tabs.some((tab) => tabRows_(tab).some((r) =>
+    r[KEYWORD].trim() === word && !(own && own.tab.kind === tab.kind && own.row._line === r._line)));
+  if (taken) throw new Error('같은 글감이 이미 있습니다: ' + word);
+}
+
+function nextLine_(sheet) {
+  const line = readRows_(sheet).reduce((m, r) => Math.max(m, r._line), 2) + 1;
+  if (line > sheet.getMaxRows()) sheet.insertRowAfter(sheet.getMaxRows());
+  return line;
 }
 
 /** 사람이 적은 글이 수식으로 바뀌지 않게 한다. */
@@ -293,26 +312,46 @@ function writeValues_(sheet, head, line, values) {
   for (const name in values) sheet.getRange(line, head[name]).setValue(plain_(values[name]));
 }
 
+function tabOf_(tabs, kind) {
+  const tab = tabs.filter((t) => t.kind === kind)[0];
+  if (!tab) throw new Error('형식은 리뷰형이나 체험형이어야 합니다: ' + kind);
+  return tab;
+}
+
 function appAdd_(q) {
-  const { sheet, head } = blogSheet_(q.blog);
+  const tabs = blogSheets_(q.blog);
   if (!String(q.values[KEYWORD] || '').trim()) throw new Error('키워드가 비어 있습니다.');
-  const rows = readRows_(sheet);
-  unique_(sheet, q.values[KEYWORD], 0);
-  const line = rows.reduce((m, r) => Math.max(m, r._line), 2) + 1;
-  if (line > sheet.getMaxRows()) sheet.insertRowAfter(sheet.getMaxRows());
-  writeValues_(sheet, head, line, Object.assign({ '상태': '대기' }, q.values));
+  const tab = tabOf_(tabs, q.values['형식']);
+  unique_(tabs, q.values[KEYWORD]);
+  writeValues_(tab.sheet, tab.head, nextLine_(tab.sheet), Object.assign({ '상태': '대기' }, q.values));
   return {};
 }
 
 function appUpdate_(q) {
-  const { sheet, head } = blogSheet_(q.blog);
-  const line = findRow_(sheet, q)._line;
+  const tabs = blogSheets_(q.blog);
+  const own = findRow_(tabs, q);
+  const { tab, row } = own;
   if (KEYWORD in q.values) {
     if (!String(q.values[KEYWORD]).trim()) throw new Error('키워드가 비어 있습니다.');
-    unique_(sheet, q.values[KEYWORD], line);
+    unique_(tabs, q.values[KEYWORD], own);
   }
-  writeValues_(sheet, head, line, q.values);
+  const to = '형식' in q.values ? tabOf_(tabs, q.values['형식']) : tab;
+  if (to !== tab) checkSameColumns_(tab.sheet, to.sheet);
+  writeValues_(tab.sheet, tab.head, row._line, q.values);
+  if (to !== tab) moveRow_(tab.sheet, row._line, to.sheet);
   return {};
+}
+
+function checkSameColumns_(from, to) {
+  if (JSON.stringify(headers_(from)) !== JSON.stringify(headers_(to))) {
+    throw new Error('두 탭의 열이 달라 옮기지 못합니다. 열 순서를 같게 맞춰 주세요.');
+  }
+}
+
+/** 형식을 바꾼 줄을 다른 형식의 탭 끝으로 옮긴다. */
+function moveRow_(from, line, to) {
+  from.getRange(line, 1, 1, from.getLastColumn()).copyTo(to.getRange(nextLine_(to), 1));
+  from.deleteRow(line);
 }
 
 function childFolder_(parent, name) {
@@ -322,8 +361,8 @@ function childFolder_(parent, name) {
 
 /** 완성본(.html)은 글 제목 폴더에, 작업 파일(.zip)은 작업 파일 폴더에 올리고 줄을 갱신한다. 같은 제목의 옛 폴더는 지우지 않고 옮긴다. */
 function appPublish_(q) {
-  const { sheet, head } = blogSheet_(q.blog);
-  const row = findRow_(sheet, q);
+  const { tab, row } = findRow_(blogSheets_(q.blog), q);
+  const { sheet, head } = tab;
   for (const name of ['글 제목', '글 파일', '검토 점수', '완성일']) {
     if (!head[name]) throw new Error('시트에 "' + name + '" 열이 없습니다.');
   }
