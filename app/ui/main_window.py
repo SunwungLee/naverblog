@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (QApplication, QComboBox, QDialog, QFrame, QHBoxLayo
 
 from core import post
 from core.attachments import AttachmentError, build_prompt, prepare_attachment
-from core.auth import AuthChecker, AuthStatus, is_auth_error, logout
+from core.auth import AuthChecker, AuthStatus, is_auth_error
 from core.blogs import fix_command, list_blogs
 from core.claude_runner import RunResult
 from core.cli_locator import ClaudeNotFoundError, locate_claude
@@ -21,12 +21,11 @@ from core.settings import AppSettings
 from core.sheet import DONE, READY, Conflict, SheetClient, SheetData, SheetRow, background
 
 from .add_dialog import AddDialog
-from .login_dialog import LoginDialog
 from .posts_page import PostsPage
 from .session import ChatSession
-from .settings_dialog import SettingsDialog
+from .settings_dialog import ACCOUNT, SHEET, SettingsDialog
 from .themes import apply_theme
-from .widgets import button, text
+from .widgets import button, set_role, text
 
 MAX_PARALLEL = 3            # 구독 사용량 한도 보호
 AUTH_CACHE_SEC = 600
@@ -40,7 +39,8 @@ class MainWindow(QMainWindow):
     def __init__(self, app: QApplication, settings: AppSettings):
         super().__init__()
         self.app, self.settings = app, settings
-        self.auth, self.auth_at = AuthStatus(False, "아직 확인하지 않았습니다. [고치기] 를 누를 때 확인합니다."), 0.0
+        self.auth, self.auth_at = AuthStatus(False, "아직 확인하지 않았습니다."), 0.0
+        self.expired = False                              # 실행이 만료 오류로 끝났다 (설정에서 다시 로그인)
         self.store = ConversationStore()
         self.library = post.Library()
         self.sessions: dict[str, ChatSession] = {}         # 대화 id → 열어 본 대화
@@ -74,6 +74,7 @@ class MainWindow(QMainWindow):
         p.done_requested.connect(self._done)
         p.pane.send.connect(self._send)
         QTimer.singleShot(0, self._first_load)
+        QTimer.singleShot(0, self._check_login)
 
     @property
     def blog(self) -> str:
@@ -105,7 +106,8 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.blogs)
         lay.addWidget(self.reload_btn)
         lay.addWidget(self.sheet_btn)
-        lay.addWidget(button("⚙ 설정", slot=self._settings))
+        self.settings_btn = button("⚙ 설정", slot=lambda: self._settings())
+        lay.addWidget(self.settings_btn)
         return head
 
     def _say(self, message: str) -> None:
@@ -118,7 +120,7 @@ class MainWindow(QMainWindow):
         else:
             QMessageBox.information(self, "구글 시트 연결", "처음 한 번 구글 시트를 연결해야 합니다.\n"
                                     "app/README.md 의 '구글 시트 연결' 을 보고 주소와 키를 넣어 주세요.")
-            self._settings()
+            self._settings(SHEET)
 
     def reload(self) -> None:
         self._load_id += 1
@@ -310,67 +312,73 @@ class MainWindow(QMainWindow):
         if not self.isActiveWindow():
             self.app.alert(self)
         if result.is_error and is_auth_error(result.error):
-            self._relogin()
+            self._set_auth(AuthStatus(False, "Claude 로그인이 만료되었습니다."), expired=True)
+            self._ask_login("이 PC 의 Claude 로그인이 만료되었습니다.")
         elif result.is_error:
             QMessageBox.warning(self, "AI 실행 오류", result.error)
 
-    def _relogin(self) -> None:
-        self.auth, self.auth_at = AuthStatus(False, "Claude 로그인이 만료되었습니다."), 0.0
-        if QMessageBox.question(self, "다시 로그인", "이 PC 의 Claude 로그인이 만료되었습니다. 지금 다시 로그인할까요?\n"
-                                "(터미널의 Claude Code 도 같은 로그인을 씁니다)") != QMessageBox.StandardButton.Yes:
-            return
+    # ================================================================ 로그인 (설정에서 한다)
+    def _set_auth(self, status: AuthStatus, expired: bool = False) -> None:
+        self.auth, self.auth_at, self.expired = status, time.monotonic(), expired
+        need = expired or not status.ok
+        self.settings_btn.setText("⚙ 설정 · 로그인 필요" if need else "⚙ 설정")
+        set_role(self.settings_btn, "warnButton" if need else "")
+
+    def _check_login(self) -> None:
+        """켤 때 한 번 조용히 확인해, 로그인이 필요하면 [설정] 버튼에 표시한다."""
         try:
-            logout(locate_claude(self.settings.claude_path))
-        except ClaudeNotFoundError as e:
-            QMessageBox.critical(self, "Claude Code 를 찾을 수 없음", str(e))
-            return
-        if self._login():
-            self._say("다시 로그인했습니다. 메시지를 한 번 더 보내 주세요.")
+            command = locate_claude(self.settings.claude_path)
+        except ClaudeNotFoundError:
+            return                              # Claude 없이 글만 보는 PC 에는 경고를 띄우지 않는다
+        checker = AuthChecker(command, self)
+        checker.finished.connect(lambda s: None if self.expired else self._set_auth(s))
+        checker.finished.connect(checker.deleteLater)
+        checker.start()
 
-    def _login(self) -> bool:
-        """AI 를 쓰기 전에만 구독 로그인을 확인한다. 목록·열기·발행 완료는 로그인 없이 된다."""
-        dialog = LoginDialog(self.settings, self)
-        if not dialog.exec() or not dialog.status or not dialog.status.ok:
-            return False
-        self.auth, self.auth_at = dialog.status, time.monotonic()
-        return True
+    def _ask_login(self, message: str) -> None:
+        if QMessageBox.question(self, "Claude 로그인 필요", f"{message}\n\n[설정 → Claude 로그인] 에서 로그인한 뒤 "
+                                "메시지를 다시 보내 주세요. 지금 설정을 열까요?") == QMessageBox.StandardButton.Yes:
+            self._settings(ACCOUNT)
 
-    def _run(self, s: ChatSession, display: str, prompt: str, attachments: list) -> bool:
+    def _run(self, s: ChatSession, display: str, prompt: str, attachments: list) -> None:
+        """실행이 시작되면 입력칸을 비운다. 시작하지 못하면 적은 글을 그대로 둔다."""
         if s.busy or self.page.saving:
-            return False
+            return
         if sum(1 for x in self.sessions.values() if x.busy) >= MAX_PARALLEL:
             QMessageBox.information(self, "잠시만요", f"동시에 {MAX_PARALLEL}개까지 실행할 수 있어요. 하나가 끝나면 다시 눌러 주세요.")
-            return False
-        if not self.auth.ok and not self._login():
-            return False
+            return
+        if self.expired:
+            self._ask_login("Claude 로그인이 만료되었습니다.")
+            return
         try:
             command = locate_claude(self.settings.claude_path)
         except ClaudeNotFoundError as e:
             QMessageBox.critical(self, "Claude Code 를 찾을 수 없음", str(e))
-            return False
+            return
 
         def start() -> None:
             err = s.start(command, display, prompt, attachments, self.settings.chat_model)
             if err:
                 QMessageBox.warning(self, "실행 실패", err)
+            elif self.page.pane.session is s:
+                self.page.pane.input.clear()
 
-        if time.monotonic() - self.auth_at < AUTH_CACHE_SEC:
+        if self.auth.ok and time.monotonic() - self.auth_at < AUTH_CACHE_SEC:
             start()
-            return True
+            return
         s.set_starting(True)                    # 구독 로그인인지 다시 확인하는 동안 중복 전송을 막는다
         checker = AuthChecker(command, self)
 
         def checked(status: AuthStatus) -> None:
-            self.auth, self.auth_at = status, time.monotonic()
+            self._set_auth(status)
             checker.deleteLater()
             if status.ok:
                 start()
             else:
                 s.set_starting(False)
-                QMessageBox.warning(self, "구독 인증 필요", status.message)
+                self._ask_login(status.message.splitlines()[0])
         checker.finished.connect(checked)
         checker.start()
-        return True
 
     def _send(self, s: ChatSession, message: str, files: list) -> None:
         if not s.folder:
@@ -382,10 +390,11 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "첨부 오류", str(e))
             return
         prompt = build_prompt(message or "첨부 파일을 참고해 주세요.", ready)
-        if not s.conv.session_id:                # 첫 요청에 명령과 작업 폴더를 붙인다
+        if not any(m.role == "assistant" and not m.meta.get("error") for m in s.conv.messages):
+            s.conv.session_id = ""               # 실패한 첫 실행은 이어 받지 않는다
+            # 첫 요청에 명령과 작업 폴더를 붙인다
             prompt = fix_command(post.rel(s.folder), prompt)
-        if self._run(s, message or "(첨부 파일)", prompt, ready) and self.page.pane.session is s:
-            self.page.pane.input.clear()
+        self._run(s, message or "(첨부 파일)", prompt, ready)
 
     # ================================================================ 다시 저장
     def _publish(self) -> None:
@@ -459,12 +468,15 @@ class MainWindow(QMainWindow):
         background(work, done, failed)
 
     # ================================================================ 기타
-    def _settings(self) -> None:
+    def _settings(self, tab: int = ACCOUNT) -> None:
         old = (self.settings.sheet_url, self.settings.sheet_key)
-        if SettingsDialog(self.settings, self.blog, self.auth.message, self).exec():
+        dialog = SettingsDialog(self.settings, self.blog, self.expired, tab, self)
+        dialog.account.changed.connect(lambda s: self._set_auth(s, dialog.account.expired))
+        if dialog.exec():
             apply_theme(self.app, self.settings.theme)
             if old != (self.settings.sheet_url, self.settings.sheet_key) and self.client.ready:
                 self.reload()
+        dialog.deleteLater()
 
     def closeEvent(self, e) -> None:
         busy = [s for s in self.sessions.values() if s.busy]

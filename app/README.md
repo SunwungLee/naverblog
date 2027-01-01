@@ -13,7 +13,7 @@
 
 ## 설치 (처음 한 번)
 
-1. Claude Code: `npm install -g @anthropic-ai/claude-code` (**[고치기]** 를 쓸 PC 에만 필요합니다. 로그인은 처음 누를 때 앱이 안내합니다)
+1. Claude Code: `npm install -g @anthropic-ai/claude-code` (**[고치기]** 를 쓸 PC 에만 필요합니다. 로그인은 앱의 **⚙ 설정 → Claude 로그인** 에서 합니다)
 2. [파이썬](https://www.python.org/downloads/) 3.10 이상 — 설치 첫 화면에서 **Add python.exe to PATH** 를 체크합니다.
    나머지는 `run_app.bat` 을 처음 켤 때 자동으로 설치됩니다. (몇 분, 인터넷 필요)
 3. 아래 **구글 시트 연결**
@@ -52,6 +52,8 @@
 배포용 exe 는 `.venv\Scripts\python -m pip install pyinstaller` 뒤 `.venv\Scripts\python build_exe.py` 로 만듭니다. 프로젝트 폴더에 생기며, 그 안에 두어야 동작합니다. 예전에 만든 `블로그도우미.exe` 는 옛날 앱이므로 다시 만들어야 합니다.
 
 ## 사용법
+
+**⚙ 설정** 에 세 가지가 있습니다. Claude 로그인(로그인·다시 로그인·로그아웃), 구글 시트 연결, 일반(테마·모델·Claude 경로). 로그인이 필요하면 버튼이 `⚙ 설정 · 로그인 필요` 로 바뀝니다.
 
 위에서 **정보형 / 리뷰형 / 체험형** 을 고릅니다. 숫자는 `발행 대기` 글 수입니다. `F5` 로 시트를 다시 읽고, **[📊 시트 열기]** 로 시트를 봅니다.
 
@@ -99,7 +101,7 @@ app/
     ├── posts_page.py       형식별 글 목록, 대화, 미리보기
     ├── add_dialog.py       글감 추가
     ├── chat_pane.py, session.py    대화 영역, 대화 실행 단위
-    └── chat_view.py, input_bar.py, activity_panel.py, login_dialog.py, settings_dialog.py, themes.py, widgets.py
+    └── chat_view.py, input_bar.py, activity_panel.py, settings_dialog.py, account_panel.py(로그인), themes.py, widgets.py
 ```
 
 ## 문제 해결
@@ -112,5 +114,5 @@ app/
 | "…" 글감을 시트에서 찾지 못했습니다 | 시트에서 그 글감을 고쳤거나 지운 경우. `F5` 뒤 다시 |
 | 작업 파일을 드라이브에서 찾지 못했습니다 | `작업 파일 (지우지 마세요)` 폴더의 zip 이 지워진 경우. [글 열기] 는 되지만 고칠 수 없습니다 |
 | 저장 중 연결이 끊김 | 드라이브에는 올라갔을 수 있음. `F5` 로 시트 확인 후 다시 저장 |
-| OAuth session expired (로그인 만료) | 앱이 다시 로그인할지 묻습니다. 안 되면 터미널에서 `claude auth logout` 뒤 `claude auth login` |
+| OAuth session expired (로그인 만료) | **⚙ 설정 → Claude 로그인 → 다시 로그인**. 안 되면 터미널에서 `claude auth logout` 뒤 `claude auth login` |
 | Claude Code 를 찾을 수 없음 | 설정 → 일반 → Claude 경로에 `claude.cmd` 지정 |

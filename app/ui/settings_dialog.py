@@ -1,4 +1,4 @@
-"""설정 창: 구글 시트 연결, 일반(테마·모델·Claude 경로)."""
+"""설정 창: Claude 로그인, 구글 시트 연결, 일반(테마·모델·Claude 경로)."""
 from __future__ import annotations
 
 from PyQt6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
@@ -7,11 +7,14 @@ from PyQt6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHBox
 from core.settings import AppSettings
 from core.sheet import SheetClient, background
 
+from .account_panel import AccountPanel
 from .widgets import button, text
+
+ACCOUNT, SHEET, GENERAL = 0, 1, 2
 
 
 class SettingsDialog(QDialog):
-    def __init__(self, settings: AppSettings, blog: str, auth_message: str, parent=None):
+    def __init__(self, settings: AppSettings, blog: str, expired: bool = False, tab: int = ACCOUNT, parent=None):
         super().__init__(parent)
         self.setWindowTitle("설정")
         self.setMinimumWidth(560)
@@ -51,11 +54,15 @@ class SettingsDialog(QDialog):
         gf.addRow("테마", self.theme)
         gf.addRow("고치기 모델", self.model)
         gf.addRow("Claude 경로", row)
-        gf.addRow("구독 인증", text(auth_message, "muted", wrap=True))
 
+        self.account = AccountPanel(settings, lambda: self.claude_path.text().strip(), expired)
+        self.finished.connect(lambda _r: self.account.close_panel())
         tabs = QTabWidget()
+        tabs.addTab(self.account, "Claude 로그인")
         tabs.addTab(sheet, "구글 시트")
         tabs.addTab(general, "일반")
+        tabs.setCurrentIndex(tab)
+        self.tabs = tabs
         buttons = QHBoxLayout()
         buttons.addStretch()
         buttons.addWidget(button("취소", slot=self.reject))

@@ -38,7 +38,7 @@ def main() -> int:
     settings = AppSettings.load()
     apply_theme(app, settings.theme)
 
-    window = MainWindow(app, settings)      # Claude 로그인은 [고치기] 를 처음 쓸 때 확인한다
+    window = MainWindow(app, settings)      # Claude 로그인은 [설정 → Claude 로그인] 에서 한다
     window.show()
     return app.exec()
 
