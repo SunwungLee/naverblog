@@ -115,6 +115,10 @@ class SheetClient:
         return self.call("publish", blog=blog, kind=row.kind, was=row.keyword, title=title, score=score,
                          base=row.link, force=force, html=pack(html), zip=pack(zipped), **extra)
 
+    def rewrite(self, blog: str, row: SheetRow) -> None:
+        """상태를 '쓰기' 로 돌려 클라우드가 다시 쓰게 한다."""
+        self.call("rewrite", blog=blog, kind=row.kind, was=row.keyword)
+
     def done(self, blog: str, row: SheetRow) -> None:
         self.call("done", blog=blog, kind=row.kind, was=row.keyword)
 

@@ -77,7 +77,7 @@ class PostsPage(QWidget):
         self.preview.setOpenExternalLinks(True)
         self.fix_btn = button("✏️ 고치기", tip="AI 와 대화하며 고칩니다", slot=self.fix_requested.emit)
         self.open_btn = button("🌐 글 열기", "primary", "브라우저에서 열어 복사해 네이버에 붙여 넣습니다", self.open_requested.emit)
-        self.images_btn = button("🖼 이미지 받기", slot=self.images_requested.emit)
+        self.images_btn = button("🖼 글 이미지", slot=self.images_requested.emit)
         self.save_btn = button("💾 다시 저장", "primary", "고친 글을 드라이브와 시트에 올립니다", self.save_requested.emit)
         self.done_btn = button("✅ 발행 완료", tip="네이버에 올린 뒤 누릅니다", slot=self.done_requested.emit)
         foot = QHBoxLayout()
@@ -200,18 +200,26 @@ class PostsPage(QWidget):
             self.card.set_title(r.title or r.keyword, " · ".join(info))
         self.note.show_text(self.error or ("고친 내용이 아직 드라이브에 없습니다. [다시 저장] 을 눌러 주세요." if self.edited else ""))
         idle = not self.loading and not self.saving and not busy
-        for b in (self.fix_btn, self.open_btn, self.done_btn):
-            b.setVisible(ready)
-        self.fix_btn.setEnabled(ready and idle and not editing and bool(folder or r.link))
+        # 정보형은 버튼 3개(고치기·글 열기·글 이미지)가 늘 보인다. 없는 것은 붉게 — 누르면 다시 만든다
+        info_kind = self.kinds.current() == "정보형"
+        no_post = ready and info_kind and not r.link
+        no_images = ready and info_kind and not r.images
+        self.fix_btn.setEnabled(ready and idle and not editing and bool(r.link))
         self.fix_btn.setText("받는 중…" if self.loading else "✏️ 고치기")
-        self.open_btn.setEnabled(ready and idle and bool(folder or r.link))
-        self.images_btn.setVisible(ready and bool(r.images))
-        self.images_btn.setEnabled(idle)
+        self.fix_btn.setToolTip("" if not no_post else "글이 없습니다. 먼저 [글 열기] 를 눌러 다시 만드세요")
+        self.open_btn.setEnabled(ready and idle and bool(r.link or info_kind))
+        self.open_btn.setToolTip("글이 없습니다. 누르면 다시 만듭니다" if no_post else
+                                 "브라우저에서 열어 복사해 네이버에 붙여 넣습니다")
+        self.images_btn.setVisible(info_kind)
+        self.images_btn.setEnabled(ready and idle)
+        self.images_btn.setToolTip("이미지가 없습니다. 누르면 다시 만듭니다" if no_images else "이미지 묶음을 다운로드 폴더에 받습니다")
+        self.done_btn.setVisible(ready)
+        set_role(self.open_btn, "missingButton" if no_post else "" if self.edited else "primary")
+        set_role(self.images_btn, "missingButton" if no_images else "")
         self.save_btn.setVisible(ready and (self.edited or self.saving))
         self.save_btn.setEnabled(idle)
         self.save_btn.setText("저장하는 중…" if self.saving else "💾 다시 저장")
-        self.done_btn.setEnabled(idle and not self.edited)
+        self.done_btn.setEnabled(idle and not self.edited and not no_post)
         self.done_btn.setToolTip("먼저 [다시 저장] 을 눌러 주세요" if self.edited else "네이버에 올린 뒤 누릅니다")
-        set_role(self.open_btn, "" if self.edited else "primary")
         self.close_btn.setVisible(editing)
         self.pane.sync()

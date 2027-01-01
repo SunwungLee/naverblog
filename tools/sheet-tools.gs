@@ -169,7 +169,7 @@ function writeRelated_(book, rows) {
 
 // ==================================================================== PC 앱 연결
 // 웹 앱으로 배포하면 앱이 이 주소로 요청을 보낸다. 연결 키가 맞을 때만 일한다.
-// 할 수 있는 일은 다섯 가지뿐이다: 글감 읽기, 리뷰형·체험형 글감 추가, 그 줄의 파일 내려주기, 다시 저장, 발행 완료 표시. 지우는 기능은 없다.
+// 할 수 있는 일은 여섯 가지뿐이다: 글감 읽기, 리뷰형·체험형 글감 추가, 그 줄의 파일 내려주기, 다시 저장, 발행 완료 표시, 다시 쓰기(상태를 쓰기로). 지우는 기능은 없다.
 const KEYWORD = '글감 (검색어)';
 const EDITABLE = ['형식', KEYWORD, '내 메모', '글 제목', '상태'];
 const WORK_FOLDER = '작업 파일 (지우지 마세요)';
@@ -212,6 +212,7 @@ function appAction_(q) {
     if (q.action === 'add') return appAdd_(q);
     if (q.action === 'publish') return appPublish_(q);
     if (q.action === 'done') return appDone_(q);
+    if (q.action === 'rewrite') return appRewrite_(q);
   } finally {
     SpreadsheetApp.flush();
     lock.releaseLock();
@@ -358,11 +359,29 @@ function workFile_(blog, htmlName) {
     .some((part) => part.getName().split('/').pop() === htmlName))[0] || null;
 }
 
+/** 글 제목 → 완성본 파일 이름. tools/check_post.py 의 finish 와 같은 규칙. */
+function htmlName_(title) {
+  const name = String(title || '').replace(/[*?"<>]/g, '').replace(/[\\/:|]/g, ' ').replace(/\s+/g, ' ')
+    .replace(/^[ .]+|[ .]+$/g, '').slice(0, 60).trim();
+  return name ? name + '.html' : '';
+}
+
+/** 글을 처음부터 다시 쓰게 한다. 드라이브의 옛 파일은 그대로 둔다. */
+function appRewrite_(q) {
+  const { tab, row } = findRow_(q);
+  if (row['상태'] !== '발행 대기') throw new Error('발행 대기 글만 다시 쓸 수 있습니다. 새로고침해 주세요.');
+  writeValues_(tab.sheet, tab.head, row._line, { '상태': '쓰기' });
+  return {};
+}
+
 /** 그 글감 줄에 연결된 파일만 내려준다. which: html(완성본) · images(이미지 묶음) · work(작업 파일) */
 function appFile_(q) {
   const { row } = findRow_(q);
   let file = linkedFile_(q.which === 'images' ? row['글 이미지'] : row['글 파일']);
-  if (file && q.which === 'work') file = workFile_(q.blog, file.getName());
+  if (q.which === 'work') {                       // 링크가 비어 있어도 글 제목으로 작업 파일을 찾는다
+    const name = file ? file.getName() : htmlName_(row['글 제목']);
+    file = name ? workFile_(q.blog, name) : null;
+  }
   if (!file) throw new Error(q.which === 'work' ? '이 글의 작업 파일을 드라이브에서 찾지 못했습니다.' : '시트에 파일 링크가 없습니다.');
   return { name: file.getName(), base64: Utilities.base64Encode(file.getBlob().getBytes()), link: row['글 파일'] };
 }
@@ -392,19 +411,20 @@ function appPublish_(q) {
   });
   const post = folder.createFolder(title);
   const file = post.createFile(blob_(q.html, 'text/html'));
+  let images = '';
   if (q.images && head['글 이미지']) {
     const bundle = blob_(q.images, 'application/zip');
     Utilities.unzip(bundle).forEach((png) => post.createFile(png));
     const saved = post.createFile(bundle);
-    sheet.getRange(row._line, head['글 이미지'])
-      .setFormula('=HYPERLINK("https://drive.google.com/uc?export=download&id=' + saved.getId() + '","받기")');
+    images = 'https://drive.google.com/uc?export=download&id=' + saved.getId();
+    sheet.getRange(row._line, head['글 이미지']).setFormula('=HYPERLINK("' + images + '","받기")');
   }
   const done = row['상태'] === '발행 완료' ? '발행 완료' : '발행 대기';
   writeValues_(sheet, head, row._line, { '글 제목': q.title, '상태': done });
   sheet.getRange(row._line, head['글 파일']).setFormula('=HYPERLINK("' + file.getUrl() + '","열기")');
   if (q.score !== null && q.score !== undefined) sheet.getRange(row._line, head['검토 점수']).setValue(q.score);
   sheet.getRange(row._line, head['완성일']).setValue(Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'));
-  return { url: file.getUrl(), status: done };
+  return { url: file.getUrl(), status: done, images: images };
 }
 
 /** 네이버에 올린 글. 앱이 바꾼 값은 onEdit 을 부르지 않으므로 발행일을 여기서 적는다. */

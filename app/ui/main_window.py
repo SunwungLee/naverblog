@@ -18,7 +18,7 @@ from core.cli_locator import ClaudeNotFoundError, locate_claude
 from core.conversation import Conversation, ConversationStore
 from core.paths import OUTPUT_DIR
 from core.settings import AppSettings
-from core.sheet import DONE, READY, Conflict, SheetClient, SheetData, SheetRow, background
+from core.sheet import DONE, PICKED, READY, Conflict, SheetClient, SheetData, SheetRow, background
 
 from .add_dialog import AddDialog
 from .posts_page import PostsPage
@@ -197,8 +197,8 @@ class MainWindow(QMainWindow):
             self.page.edited = self.library.edited(self.blog, row.id)
         self.page.loading = f"{self.blog}|{row.id}" in self._fetching
 
-    def _fetch(self, then) -> None:
-        """고치려면 작업 파일이 필요하다. 드라이브에서 받아 풀고 then() 을 부른다."""
+    def _fetch(self, then, missing=None) -> None:
+        """작업 파일을 드라이브에서 받아 풀고 then() 을 부른다. 받지 못하면 missing(오류) 또는 화면 띠에 알린다."""
         blog, client, row = self.blog, self.client, self.page.row
         key = f"{blog}|{row.id}"
         if key in self._fetching:
@@ -224,8 +224,11 @@ class MainWindow(QMainWindow):
         def failed(error: str) -> None:
             self._fetching.discard(key)
             if self._current(blog, row):
-                self.page.loading, self.page.error = False, error
+                self.page.loading = False
+                self.page.error = "" if missing else error
                 self.page.refresh()
+                if missing:
+                    missing(error)
         background(lambda: post.extract(client.file(blog, row, "work")[1]), done, failed)
 
     def _current(self, blog: str, row: SheetRow) -> bool:
@@ -234,6 +237,9 @@ class MainWindow(QMainWindow):
     # ================================================================ 열기·이미지·발행 완료
     def _open_post(self) -> None:
         row, folder = self.page.row, self.page.folder
+        if not row.link:
+            self._remake("글", open_after=True)
+            return
         if self.page.edited:
             QMessageBox.information(self, "먼저 저장", "고친 내용을 [다시 저장] 하면 새 글이 열립니다.")
             return
@@ -244,6 +250,9 @@ class MainWindow(QMainWindow):
         self._download("html", row, lambda path: QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))))
 
     def _get_images(self) -> None:
+        if not self.page.row.images:
+            self._remake("이미지", open_after=not self.page.row.link)
+            return
         def show(path) -> None:
             self._say(f"이미지를 받았습니다: {path}")
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
@@ -261,6 +270,36 @@ class MainWindow(QMainWindow):
             target.write_bytes(data)
             return target
         background(work, then, lambda e: QMessageBox.warning(self, "받지 못했습니다", e))
+
+    def _remake(self, what: str, open_after: bool) -> None:
+        """시트에 글이나 이미지 링크가 없다. 작업 파일이 있으면 AI 없이 다시 만들어 올리고, 없으면 다시 쓰게 한다."""
+        row, blog = self.page.row, self.blog
+        if QMessageBox.question(self, f"{what} 다시 만들기", f"'{row.title or row.keyword}' 의 {what}{'가' if what == '이미지' else '이'} 시트에 없습니다.\n"
+                                "드라이브의 작업 파일로 다시 만들어 올릴까요?") != QMessageBox.StandardButton.Yes:
+            return
+
+        def upload() -> None:
+            self._upload(blog, row, self.page.folder, False, open_after)
+
+        def missing(error: str) -> None:
+            if QMessageBox.question(self, "처음부터 다시 쓸까요?", f"{error}\n\n시트를 '쓰기' 로 돌리면 예약 실행이 "
+                                    "처음부터 다시 씁니다. 그렇게 할까요?") == QMessageBox.StandardButton.Yes:
+                self._rewrite(blog, row)
+        if self.page.folder:
+            upload()
+        else:
+            self._fetch(upload, missing)
+
+    def _rewrite(self, blog: str, row: SheetRow) -> None:
+        client = self.client
+
+        def done(_r) -> None:
+            row.status = PICKED
+            self._say(f"'{row.keyword}' 을 '쓰기' 로 돌렸습니다.")
+            if blog == self.blog:
+                self._patch()
+        background(lambda: client.rewrite(blog, row), done,
+                   lambda e: QMessageBox.warning(self, "바꾸지 못했습니다", e))
 
     def _done(self) -> None:
         row, blog, client = self.page.row, self.blog, self.client
@@ -420,7 +459,7 @@ class MainWindow(QMainWindow):
         self.page.filter.setEnabled(not on)
         self.page.refresh()
 
-    def _upload(self, blog: str, row: SheetRow, folder, force: bool) -> None:
+    def _upload(self, blog: str, row: SheetRow, folder, force: bool, open_after: bool = True) -> None:
         client = self.client
         self._saving_state(True)
 
@@ -455,15 +494,17 @@ class MainWindow(QMainWindow):
             if "conflict" in out:
                 if QMessageBox.question(self, "다른 곳에서 저장함", f"{out['conflict']}\n\n내가 고친 글로 덮어 저장할까요? "
                                         "(다른 사람이 저장한 글은 '이전 버전' 폴더에 남습니다)") == QMessageBox.StandardButton.Yes:
-                    self._upload(blog, row, folder, True)
+                    self._upload(blog, row, folder, True, open_after)
                 return
             row.title, row.status, row.link = out["title"], out["status"], out["url"]
             row.done_at = time.strftime("%Y-%m-%d")
+            row.images = out.get("images") or row.images
             self.library.record(blog, row.id, folder, row.link)
             self.page.edited = False
             self._patch()
             self._say(f"'{row.keyword}' 을 다시 저장했습니다.")
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(out["final"])))   # 바로 복사해 네이버에 붙여 넣을 수 있게
+            if open_after:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(out["final"])))   # 바로 복사해 네이버에 붙여 넣을 수 있게
 
         def failed(error: str) -> None:
             self._saving_state(False)
