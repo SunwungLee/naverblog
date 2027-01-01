@@ -397,17 +397,24 @@ function bare_(name) {
   return String(name).replace(/^\d+_/, '');
 }
 
+/** 휴지통에 있는 폴더는 건너뛰고, 같은 이름이 둘이면 번호 붙은 폴더를 쓴다. */
 function findFolder_(parent, name) {
   const all = parent.getFolders();
+  let plain = null;
   while (all.hasNext()) {
     const folder = all.next();
-    if (bare_(folder.getName()) === name) return folder;
+    if (bare_(folder.getName()) !== name || folder.isTrashed()) continue;
+    if (folder.getName() !== name) return folder;
+    plain = plain || folder;
   }
-  return null;
+  return plain;
 }
 
-function childFolder_(parent, name) {
-  return findFolder_(parent, name) || parent.createFolder(name);
+/** 꼭 있어야 하는 폴더. 없으면 번호 없는 폴더를 새로 만들지 않고 멈춘다. */
+function needFolder_(parent, name) {
+  const folder = findFolder_(parent, name);
+  if (!folder) throw new Error('드라이브 "' + parent.getName() + '" 안에서 "' + name + '" 폴더를 찾지 못했습니다. (번호는 달라도 됩니다. 예: 110_' + name + ')');
+  return folder;
 }
 
 function linkedFile_(link) {
@@ -418,14 +425,12 @@ function linkedFile_(link) {
 function blogFolder_(blog) {
   const parents = DriveApp.getFileById(SpreadsheetApp.getActive().getId()).getParents();
   if (!parents.hasNext()) throw new Error('시트가 들어 있는 드라이브 폴더를 찾지 못했습니다.');
-  const folder = findFolder_(parents.next(), blog);
-  if (!folder) throw new Error('드라이브에서 "' + blog + '" 블로그 폴더를 찾지 못했습니다. (예: 110_' + blog + ')');
-  return folder;
+  return needFolder_(parents.next(), blog);
 }
 
 /** 작업 파일(.zip) 중에서 이 완성본이 들어 있는 것. 같은 글을 여러 번 저장했으면 가장 새 것. */
 function workFile_(blog, htmlName) {
-  const files = childFolder_(blogFolder_(blog), WORK_FOLDER).getFiles();
+  const files = needFolder_(blogFolder_(blog), WORK_FOLDER).getFiles();
   const zips = [];
   while (files.hasNext()) {
     const file = files.next();
@@ -478,14 +483,14 @@ function appPublish_(q) {
     throw new Error('다른 곳에서 먼저 저장한 글입니다.');
   }
   const folder = blogFolder_(q.blog);
-  const shelf = childFolder_(folder, KIND_TABS[tab.kind].slice(1)); // 정보·리뷰·체험
-  childFolder_(folder, WORK_FOLDER).createFile(blob_(q.zip, 'application/zip'));
+  const shelf = needFolder_(folder, KIND_TABS[tab.kind].slice(1)); // 정보·리뷰·체험
+  needFolder_(folder, WORK_FOLDER).createFile(blob_(q.zip, 'application/zip'));
   const title = q.html.name.replace(/\.html$/, '');
   const before = linkedFile_(row['글 파일']);
   const titles = [title].concat(before ? [before.getName().replace(/\.html$/, '')] : []);
   Array.from(new Set(titles.concat(titles.map((name) => DONE_MARK + name)))).forEach((name) => {
     const old = shelf.getFoldersByName(name);
-    while (old.hasNext()) old.next().moveTo(childFolder_(folder, OLD_FOLDER));
+    while (old.hasNext()) old.next().moveTo(findFolder_(folder, OLD_FOLDER) || folder.createFolder(OLD_FOLDER));
   });
   const post = shelf.createFolder(title);
   const file = post.createFile(blob_(q.html, 'text/html'));
