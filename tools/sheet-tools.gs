@@ -4,6 +4,7 @@
  * 2) PC 앱(app/)이 글감 탭을 읽고 쓰고, 완성본을 드라이브에 저장하는 연결 창구(doPost)가 된다. 설치: app/README.md
  *
  * 3) 상태를 '발행 완료' 로 바꾸면 발행일을 자동으로 적는다. (onEdit)
+ * 4) 메뉴 [4. 발행 완료 폴더 표시 켜기] 를 한 번 누르면, '발행 완료' 글의 드라이브 글 폴더 이름 앞에 [삭제가능] 을 붙인다.
  *
  * - 네이버 검색광고 API(공식) 의 키워드 도구를 쓴다. 네이버 화면을 긁어 오지 않는다.
  * - 키는 사용자 본인의 구글 계정(UserProperties)에만 저장한다. 시트·저장소·AI 에는 남지 않는다.
@@ -22,6 +23,7 @@ function onOpen() {
     .addItem('2. 검색량 채우기', 'fillVolumes')
     .addSeparator()
     .addItem('3. 앱 연결 키 만들기', 'makeAppKey')
+    .addItem('4. 발행 완료 폴더 표시 켜기', 'setupFolderMarks')
     .addToUi();
 }
 
@@ -36,6 +38,60 @@ function onEdit(e) {
   for (let line = Math.max(3, e.range.getRow()); line <= e.range.getLastRow(); line++) {
     const cell = sheet.getRange(line, date);
     if (String(sheet.getRange(line, status).getValue()).trim() === '발행 완료' && cell.getValue() === '') cell.setValue(today);
+  }
+}
+
+// ==================================================================== 발행 완료 폴더 표시
+// onEdit(저장만 하면 작동)은 드라이브를 쓸 수 없다. 그래서 메뉴에서 설치형 트리거를 한 번 만든다.
+const DONE_MARK = '[삭제가능] ';
+
+/** 트리거를 만들고, 이미 '발행 완료' 인 줄의 폴더에도 표시한다. 여러 번 눌러도 트리거는 하나다. */
+function setupFolderMarks() {
+  const book = SpreadsheetApp.getActive();
+  if (!ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'markFolders')) {
+    ScriptApp.newTrigger('markFolders').forSpreadsheet(book).onEdit().create();
+  }
+  let count = 0;
+  for (const sheet of book.getSheets()) {
+    const head = headers_(sheet);
+    if (!head['상태'] || !head['글 파일']) continue;
+    for (let line = 3; line <= sheet.getLastRow(); line++) count += markFolder_(sheet, head, line);
+  }
+  SpreadsheetApp.getUi().alert('켰습니다. 지금 이름을 바꾼 폴더: ' + count + '개');
+}
+
+/** 설치형 트리거. 상태 칸을 고치면 그 줄의 폴더 이름을 맞춘다. */
+function markFolders(e) {
+  const sheet = e.range.getSheet();
+  const head = headers_(sheet);
+  const status = head['상태'];
+  if (!status || !head['글 파일'] || status < e.range.getColumn() || status > e.range.getLastColumn()) return;
+  for (let line = Math.max(3, e.range.getRow()); line <= e.range.getLastRow(); line++) markFolder_(sheet, head, line);
+}
+
+/**
+ * '발행 완료' 면 글 폴더 이름 앞에 표시를 붙이고, 아니면 뗀다. 바꿨으면 1.
+ * 글 폴더 = 완성본이 들어 있고, 블로그 이름 폴더 바로 아래에 있는 폴더. 그 밖의 폴더는 건드리지 않는다.
+ */
+function markFolder_(sheet, head, line) {
+  const id = sheet.getRange(line, head['글 파일']).getFormula().match(/HYPERLINK\("[^"]*?([-\w]{25,})/i);
+  if (!id) return 0;
+  const done = String(sheet.getRange(line, head['상태']).getValue()).trim() === '발행 완료';
+  const blog = sheet.getName().replace(/_(정보|리뷰|체험)$/, '');
+  try {
+    const folders = DriveApp.getFileById(id[1]).getParents();
+    if (!folders.hasNext()) return 0;
+    const folder = folders.next();
+    const above = folder.getParents();
+    if (!above.hasNext() || above.next().getName() !== blog) return 0;
+    const name = folder.getName();
+    const marked = name.indexOf(DONE_MARK) === 0;
+    if (done === marked) return 0;
+    folder.setName(done ? DONE_MARK + name : name.slice(DONE_MARK.length));
+    return 1;
+  } catch (err) {
+    console.warn(sheet.getName() + ' ' + line + '행: ' + err); // 지웠거나 열 수 없는 파일
+    return 0;
   }
 }
 
@@ -371,13 +427,16 @@ function appPublish_(q) {
   const folder = childFolder_(parents.next(), q.blog);
   childFolder_(folder, WORK_FOLDER).createFile(Utilities.newBlob(Utilities.base64Decode(q.zip.base64), 'application/zip', q.zip.name));
   const title = q.html.name.replace(/\.html$/, '');
-  const old = folder.getFoldersByName(title);
-  while (old.hasNext()) old.next().moveTo(childFolder_(folder, OLD_FOLDER));
+  for (const name of [title, DONE_MARK + title]) {
+    const old = folder.getFoldersByName(name);
+    while (old.hasNext()) old.next().moveTo(childFolder_(folder, OLD_FOLDER));
+  }
   const file = folder.createFolder(title).createFile(Utilities.newBlob(Utilities.base64Decode(q.html.base64), 'text/html', q.html.name));
   const done = row['상태'] === '발행 완료' ? '발행 완료' : '발행 대기';
   writeValues_(sheet, head, row._line, { '글 제목': q.title, '상태': done });
   sheet.getRange(row._line, head['글 파일']).setFormula('=HYPERLINK("' + file.getUrl() + '","열기")');
   sheet.getRange(row._line, head['검토 점수']).setValue(q.score === null || q.score === undefined ? '' : q.score);
   sheet.getRange(row._line, head['완성일']).setValue(Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'));
+  markFolder_(sheet, head, row._line);
   return { url: file.getUrl(), status: done };
 }
