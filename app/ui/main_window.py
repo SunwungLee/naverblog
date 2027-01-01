@@ -188,19 +188,24 @@ class MainWindow(QMainWindow):
 
     # ================================================================ 글 받기
     def _select(self, row: SheetRow | None) -> None:
+        """고를 때는 아무것도 받지 않는다. 이 PC 에 받아 둔 최신 글이 있으면 연결만 한다."""
         self.page.show_session(None)
         if not row or not row.link or row.status != READY:
             return
-        blog, client = self.blog, self.client
-        folder = self.library.folder(blog, row.id)
-        if folder and self.library.base(blog, row.id) == row.link:
-            self._loaded(blog, row, folder)
-            return
-        self.page.loading = True
+        if self.library.base(self.blog, row.id) == row.link:
+            self.page.folder = self.library.folder(self.blog, row.id)
+            self.page.edited = self.library.edited(self.blog, row.id)
+        self.page.loading = f"{self.blog}|{row.id}" in self._fetching
+
+    def _fetch(self, then) -> None:
+        """고치려면 작업 파일이 필요하다. 드라이브에서 받아 풀고 then() 을 부른다."""
+        blog, client, row = self.blog, self.client, self.page.row
         key = f"{blog}|{row.id}"
         if key in self._fetching:
             return
         self._fetching.add(key)
+        self.page.loading, self.page.error = True, ""
+        self.page.refresh()
         had_edits = self.library.edited(blog, row.id)
         old = self.library.folder(blog, row.id)
         link = row.link
@@ -208,10 +213,13 @@ class MainWindow(QMainWindow):
         def done(new) -> None:
             self._fetching.discard(key)
             self.library.record(blog, row.id, new, link)
+            if not self._current(blog, row):
+                return
+            self.page.folder, self.page.loading, self.page.edited = new, False, False
             if had_edits:
                 QMessageBox.information(self, "새로 저장된 글", "다른 곳에서 새로 저장한 글이라 새로 받았습니다.\n"
                                         f"이 PC 에서 고치던 내용은 {post.rel(old)} 에 남아 있습니다.")
-            self._loaded(blog, row, new)
+            then()
 
         def failed(error: str) -> None:
             self._fetching.discard(key)
@@ -222,13 +230,6 @@ class MainWindow(QMainWindow):
 
     def _current(self, blog: str, row: SheetRow) -> bool:
         return blog == self.blog and bool(self.page.row) and self.page.row.id == row.id
-
-    def _loaded(self, blog: str, row: SheetRow, folder) -> None:
-        if not self._current(blog, row):
-            return
-        self.page.folder, self.page.loading = folder, False
-        self.page.edited = self.library.edited(blog, row.id)
-        self.page.refresh()
 
     # ================================================================ 열기·이미지·발행 완료
     def _open_post(self) -> None:
@@ -278,6 +279,9 @@ class MainWindow(QMainWindow):
     # ================================================================ 고치기 대화
     def _fix(self) -> None:
         row, folder = self.page.row, self.page.folder
+        if not folder:
+            self._fetch(self._fix)
+            return
         ref = {"kind": "edit", "blog": self.blog, "key": row.id, "folder": post.rel(folder)}
         conv = next((c for c in self.convs if c.ref == ref), None)
         if not conv:

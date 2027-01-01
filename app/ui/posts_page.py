@@ -57,7 +57,6 @@ class PostsPage(QWidget):
         self.list.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.itemSelectionChanged.connect(self._picked)
-        self.list.itemClicked.connect(self._retry)
         self.none = text("", "muted", wrap=True)
         self.none.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.list_card.body.addLayout(bar)
@@ -69,7 +68,7 @@ class PostsPage(QWidget):
         self.pane = ChatPane(empty, "예) 도입부를 짧게 / 아이가 처음엔 싫어했다는 얘기를 넣어 줘")
         self.pane.hide()
 
-        # ---- 미리보기
+        # ---- 고른 글 (미리보기는 고칠 때만)
         self.card = Card("글을 골라 주세요", " ")
         self.close_btn = button("대화 닫기", "ghost", slot=lambda: self.show_chat(False))
         self.card.actions.addWidget(self.close_btn)
@@ -90,15 +89,18 @@ class PostsPage(QWidget):
         foot2.addStretch()
         foot2.addWidget(self.done_btn)
         self.card.body.addWidget(self.note)
+        self.preview.hide()
         self.card.body.addWidget(self.preview, 1)
-        self.card.body.addLayout(foot)
-        self.card.body.addLayout(foot2)
+        self.gap = QWidget()                 # 미리보기가 없을 때 버튼을 위로 붙인다
+        self.card.body.addWidget(self.gap, 1)
+        self.card.body.insertLayout(1, foot)
+        self.card.body.insertLayout(2, foot2)
 
         self.split = QSplitter()
         for w in (self.list_card, self.pane, self.card):
             self.split.addWidget(w)
-        self.split.setSizes([360, 0, 1040])
-        self.split.setStretchFactor(2, 1)
+        self.split.setSizes([940, 0, 460])
+        self.split.setStretchFactor(0, 1)
         self.split.setChildrenCollapsible(False)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 12, 12, 12)
@@ -149,13 +151,6 @@ class PostsPage(QWidget):
         self.none.setVisible(not self.list.count())
         self._picked()
 
-    def _retry(self, _item) -> None:
-        """받지 못한 글은 다시 누르면 다시 받는다."""
-        if self.error and not self.loading:
-            self.error = ""
-            self.selected.emit(self.row)
-            self.refresh()
-
     def _picked(self) -> None:
         items = self.list.selectedItems()
         row = items[0].data(Qt.ItemDataRole.UserRole) if items else None
@@ -174,7 +169,11 @@ class PostsPage(QWidget):
         if on == (not self.pane.isHidden()):
             return
         self.pane.setVisible(on)
-        self.split.setSizes([300, 560, 540] if on else [360, 0, 1040])
+        self.preview.setVisible(on)
+        self.gap.setVisible(not on)
+        self.split.setStretchFactor(0, 0 if on else 1)
+        self.split.setStretchFactor(2, 1 if on else 0)
+        self.split.setSizes([300, 560, 540] if on else [940, 0, 460])
         self.refresh()
 
     def show_session(self, session: ChatSession | None) -> None:
@@ -185,25 +184,26 @@ class PostsPage(QWidget):
         r, folder = self.row, self.folder
         ready = bool(r and r.status == READY)
         busy = bool(self.pane.session and self.pane.session.busy)
-        draft, length = post.draft_preview(folder) if folder else ("", 0)
-        bar = self.preview.verticalScrollBar()
-        at = bar.value()
-        self.preview.setHtml(draft)
-        bar.setValue(at)
+        editing = not self.pane.isHidden()
+        draft, length = post.draft_preview(folder) if folder and editing else ("", 0)
+        if editing:
+            bar = self.preview.verticalScrollBar()
+            at = bar.value()
+            self.preview.setHtml(draft)
+            bar.setValue(at)
         if not r:
-            self.card.set_title("글을 골라 주세요", "왼쪽에서 고르면 글이 보입니다.")
+            self.card.set_title("글을 골라 주세요", "")
         else:
             info = [r.kind, r.keyword] + ([f"{length:,}자"] if draft else []) + ([f"검토 {r.score}점"] if r.score else [])
+            if not ready:
+                info.append("예약 실행이 글을 쓰면 '발행 대기' 에 올라옵니다.")
             self.card.set_title(r.title or r.keyword, " · ".join(info))
-        if not draft:
-            self.preview.setPlainText("" if not r else "드라이브에서 글을 받는 중…" if self.loading else
-                                      "예약 실행이 글을 쓰면 '발행 대기' 에 올라옵니다." if not ready else
-                                      "미리보기를 만들지 못했습니다. [글 열기] 로 확인하세요.")
         self.note.show_text(self.error or ("고친 내용이 아직 드라이브에 없습니다. [다시 저장] 을 눌러 주세요." if self.edited else ""))
         idle = not self.loading and not self.saving and not busy
         for b in (self.fix_btn, self.open_btn, self.done_btn):
             b.setVisible(ready)
-        self.fix_btn.setEnabled(bool(folder) and idle and self.pane.isHidden())
+        self.fix_btn.setEnabled(ready and idle and not editing and bool(folder or r.link))
+        self.fix_btn.setText("받는 중…" if self.loading else "✏️ 고치기")
         self.open_btn.setEnabled(ready and idle and bool(folder or r.link))
         self.images_btn.setVisible(ready and bool(r.images))
         self.images_btn.setEnabled(idle)
@@ -213,5 +213,5 @@ class PostsPage(QWidget):
         self.done_btn.setEnabled(idle and not self.edited)
         self.done_btn.setToolTip("먼저 [다시 저장] 을 눌러 주세요" if self.edited else "네이버에 올린 뒤 누릅니다")
         set_role(self.open_btn, "" if self.edited else "primary")
-        self.close_btn.setVisible(not self.pane.isHidden())
+        self.close_btn.setVisible(editing)
         self.pane.sync()
