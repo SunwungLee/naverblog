@@ -66,7 +66,7 @@ def _body(text: str, t: str) -> str:
 
 def _image(folder: Path, name: str) -> str:
     """정보형 이미지. 본문 복사에 섞이지 않게 .sec-body 밖에 둔다. 저장 버튼은 템플릿의 script 가 단다."""
-    png = folder / "images" / f"{name}.png"
+    png = folder / f"{name}.png"
     if not ((folder / "images.json").is_file() and png.is_file()):
         return ""
     data = base64.b64encode(png.read_bytes()).decode("ascii")

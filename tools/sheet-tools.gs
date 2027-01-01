@@ -157,6 +157,7 @@ function writeRelated_(book, rows) {
 const KEYWORD = '글감 (검색어)';
 const EDITABLE = ['형식', KEYWORD, '내 메모', '글 제목', '상태'];
 const WORK_FOLDER = '작업 파일 (지우지 마세요)';
+const OLD_FOLDER = '이전 버전 (지워도 돼요)';
 
 function makeAppKey() {
   const props = PropertiesService.getScriptProperties();
@@ -292,7 +293,7 @@ function childFolder_(parent, name) {
   return found.hasNext() ? found.next() : parent.createFolder(name);
 }
 
-/** 완성본(.html)과 작업 파일(.zip)을 드라이브에 새로 올리고 줄을 갱신한다. 예전 파일은 지우지 않는다. */
+/** 완성본(.html)은 글 제목 폴더에, 작업 파일(.zip)은 작업 파일 폴더에 올리고 줄을 갱신한다. 같은 제목의 옛 폴더는 지우지 않고 옮긴다. */
 function appPublish_(q) {
   const { sheet, head } = blogSheet_(q.blog);
   const row = findRow_(sheet, q);
@@ -303,7 +304,10 @@ function appPublish_(q) {
   if (!parents.hasNext()) throw new Error('시트가 들어 있는 드라이브 폴더를 찾지 못했습니다.');
   const folder = childFolder_(parents.next(), q.blog);
   childFolder_(folder, WORK_FOLDER).createFile(Utilities.newBlob(Utilities.base64Decode(q.zip.base64), 'application/zip', q.zip.name));
-  const file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(q.html.base64), 'text/html', q.html.name));
+  const title = q.html.name.replace(/\.html$/, '');
+  const old = folder.getFoldersByName(title);
+  while (old.hasNext()) old.next().moveTo(childFolder_(folder, OLD_FOLDER));
+  const file = folder.createFolder(title).createFile(Utilities.newBlob(Utilities.base64Decode(q.html.base64), 'text/html', q.html.name));
   const done = row['상태'] === '발행 완료' ? '발행 완료' : '발행 대기';
   writeValues_(sheet, head, row._line, { '글 제목': q.title, '상태': done });
   sheet.getRange(row._line, head['글 파일']).setFormula('=HYPERLINK("' + file.getUrl() + '","열기")');

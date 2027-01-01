@@ -1,6 +1,6 @@
 """정보형 글의 대표 이미지와 인포그래픽(1080×1080 PNG)을 만든다.
 
-    python tools/make_images.py "output/글 폴더"          # 폴더의 images.json → 폴더의 images/*.png
+    python tools/make_images.py "output/글 폴더"          # 폴더의 images.json → 같은 폴더의 00-대표.png, 01-본문.png …
 
 틀(위치·크기·글꼴·색)은 이 파일에 고정되어 있고, images.json 에는 글자만 적는다.
 쓰는 법은 prompts/07-이미지지침.md. 설치할 것은 없고 Chrome 이나 Edge 가 있으면 된다.
@@ -247,7 +247,7 @@ def main() -> None:
         sys.exit("\n".join(errors))
 
     browser = find_browser()
-    out = folder / "images"
+    out = folder  # 최종본 HTML 과 같은 곳
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         made = []
         for name, content in pages:
@@ -262,7 +262,6 @@ def main() -> None:
             made.append((name, src))
         if errors:
             sys.exit("\n".join(errors))
-        out.mkdir(exist_ok=True)
         for old in out.glob("*.png"):
             if re.fullmatch(r"\d\d-(대표|본문)\.png", old.name):
                 old.unlink()

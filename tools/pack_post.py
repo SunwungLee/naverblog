@@ -8,6 +8,7 @@ output/ 은 저장소에 올라가지 않고 클라우드 작업 공간은 지�
 """
 import argparse
 import hashlib
+import re
 import sys
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -44,6 +45,11 @@ def pack(folder):
         return 1
     print(f"완성본 이름: {post.name}\n완성본: {ref(post)}")
     print(f"작업 파일 이름: {target.name}\n작업 파일: {ref(target)}")
+    print(f"드라이브 글 폴더 이름: {post.stem}")  # 완성본과 이미지를 함께 담는다
+    if (folder / "images.json").is_file():
+        for png in sorted(folder.glob("*.png")):
+            if re.fullmatch(r"\d\d-(대표|본문)\.png", png.name):
+                print(f"이미지 이름: {png.name}\n이미지: {ref(png)}")
     return 0
 
 
