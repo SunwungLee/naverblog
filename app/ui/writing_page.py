@@ -49,7 +49,7 @@ class WritingPage(QWidget):
         self.note = Banner("amber")
         self.preview = QTextBrowser()
         self.preview.setOpenExternalLinks(True)
-        self.preview.setPlaceholderText("AI 가 초안을 쓰면 여기에 보입니다.")
+        self.preview.setPlaceholderText("AI 가 초안을 쓰면 여기에 보입니다.\n올라갈 글과 같은 줄 나눔으로 보여 줍니다.")
         self.score_btn = button("🔍 검토 점수 보기", tip="다 썼을 때 한 번만 누르세요. 검토는 토큰을 많이 씁니다.",
                                 slot=lambda: self.score_requested.emit(self.pane.session))
         self.save_btn = button("✅ 저장하기 (드라이브 + 시트)", "primary",
@@ -110,12 +110,12 @@ class WritingPage(QWidget):
         else:
             self.empty.set_text(r.title or r.keyword, f"상태: {r.status}\n이 PC 에 작업한 대화가 없습니다.")
         # 초안
-        draft = post.draft_markdown(folder) if folder else ""
+        draft, length = post.draft_preview(folder) if folder else ("", 0)
         bar = self.preview.verticalScrollBar()
         at = bar.value()
-        self.preview.setMarkdown(draft)
+        self.preview.setHtml(draft)
         bar.setValue(at)
-        self.preview_card.set_title("초안", f"{len(draft):,}자" if draft else "")
+        self.preview_card.set_title("초안", f"{length:,}자 (공백 포함)" if draft else "")
         score, changed = post.review_score(folder) if folder else (None, False)
         self.score.set(f"{score}점" + (" (고치기 전)" if changed else "") if score is not None else "",
                        "green" if (score or 0) >= 80 else "amber")

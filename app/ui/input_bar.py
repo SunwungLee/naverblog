@@ -10,6 +10,8 @@ from PyQt6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QListWidget, QLis
 
 from core.attachments import FILE_DIALOG_FILTER, is_supported
 
+from .widgets import set_role
+
 
 class _PromptEdit(QPlainTextEdit):
     """Enter = 전송, Shift+Enter = 줄바꿈."""
@@ -57,12 +59,12 @@ class InputBar(QWidget):
         self.attach_btn.setToolTip("txt · md · csv · pdf · docx · png · jpg (끌어다 놓아도 됩니다)")
         self.attach_btn.clicked.connect(self._pick_files)
         self.send_btn = QPushButton("보내기  ↵")
-        self.send_btn.setObjectName("primary")
         self.send_btn.clicked.connect(self._submit)
         self.stop_btn = QPushButton("■ 중지")
         self.stop_btn.setObjectName("danger")
-        self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(self.stop_requested)
+        self.stop_btn.hide()                    # 실행 중에만 보인다
+        self.edit.textChanged.connect(self._emphasize)
 
         row = QHBoxLayout()
         row.setSpacing(6)
@@ -89,7 +91,8 @@ class InputBar(QWidget):
 
     def set_running(self, running: bool) -> None:
         self.send_btn.setEnabled(not running)
-        self.stop_btn.setEnabled(running)
+        self.stop_btn.setVisible(running)
+        self._emphasize()
 
     def add_files(self, paths: list[str]) -> None:
         rejected = []
@@ -105,6 +108,7 @@ class InputBar(QWidget):
             item.setToolTip(p)
             self.attach_list.addItem(item)
         self.attach_list.setVisible(self.attach_list.count() > 0)
+        self._emphasize()
         if rejected:
             self.rejected_files.emit(rejected)
 
@@ -112,8 +116,14 @@ class InputBar(QWidget):
         self.edit.clear()
         self.attach_list.clear()
         self.attach_list.hide()
+        self._emphasize()
 
     # ---- 내부 -----------------------------------------------------
+    def _emphasize(self) -> None:
+        """보낼 것이 있을 때만 [보내기] 를 강조한다."""
+        ready = bool(self.edit.toPlainText().strip() or self.attach_list.count())
+        set_role(self.send_btn, "primary" if ready else "")
+
     def _attachments(self) -> list[str]:
         return [self.attach_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.attach_list.count())]
 

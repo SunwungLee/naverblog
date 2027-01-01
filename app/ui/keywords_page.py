@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import (QComboBox, QFormLayout, QHBoxLayout, QLineEdit, QMessageBox, QPlainTextEdit,
-                             QSplitter, QVBoxLayout, QWidget)
+                             QSplitter, QWidget)
 
 from core.blogs import KINDS, parse_titles
 from core.sheet import PICKED, READY, WAIT, WRITING, SheetData, SheetRow
@@ -13,7 +13,7 @@ from core.sheet import PICKED, READY, WAIT, WRITING, SheetData, SheetRow
 from .chat_pane import ChatPane
 from .row_list import RowList
 from .session import ChatSession
-from .widgets import Banner, Card, EmptyState, button, text
+from .widgets import Banner, Card, EmptyState, button, set_role, text
 
 FIELDS = ("kind", "keyword", "memo", "title")
 
@@ -37,7 +37,7 @@ class KeywordsPage(QWidget):
         self.rows = RowList("글감", [("대기", "wait", (WAIT, PICKED, "")), ("발행 대기", "ready", (READY,)),
                                     ("전체", "all", None)])
         self.rows.picked.connect(self._pick)
-        self.rows.actions.addWidget(button("＋ 새 글감", "primary", slot=self.new_row))
+        self.rows.actions.addWidget(button("＋ 새 글감", slot=self.new_row))
 
         # ---- 편집
         self.card = Card("새 글감", " ")
@@ -58,7 +58,7 @@ class KeywordsPage(QWidget):
         memo_head = QHBoxLayout()
         memo_head.addWidget(text("내 메모", "h3"))
         memo_head.addStretch()
-        self.form_btn = button("양식 넣기", "ghost", "시트의 '메모 양식' 을 넣습니다 (메모가 비어 있을 때)", self._insert_form)
+        self.form_btn = button("양식 넣기", tip="시트의 '메모 양식' 을 넣습니다 (메모가 비어 있을 때)", slot=self._insert_form)
         memo_head.addWidget(self.form_btn)
         b = self.card.body
         b.addLayout(form)
@@ -85,10 +85,15 @@ class KeywordsPage(QWidget):
                                                   "마음에 안 들면 평소 말투로 이야기하세요.").finish()
         self.pane = ChatPane(empty, "예) 3번이 좋은데 더 짧게 / 아이가 처음엔 싫어했다는 얘기를 넣어 줘")
         self.ask_btn = button("✨ 제목 후보 받기", "primary", slot=lambda: self.titles_requested.emit(self.edited()))
-        self.choices = QVBoxLayout()
+        self.choices = QHBoxLayout()            # 후보 전문은 대화에 있다. 여기는 번호만 두어 대화를 가리지 않는다
         self.choices.setSpacing(4)
-        self.pane.quick.addLayout(self.choices)
-        self.pane.quick.addWidget(self.ask_btn)
+        self.choices_label = text("제목 고르기", "muted")
+        quick = QHBoxLayout()
+        quick.setSpacing(6)
+        quick.addWidget(self.choices_label)
+        quick.addLayout(self.choices)
+        quick.addWidget(self.ask_btn, 1)
+        self.pane.quick.addLayout(quick)
 
         split = QSplitter()
         for w, size in ((self.rows, 330), (self.card, 480), (self.pane, 560)):
@@ -173,12 +178,15 @@ class KeywordsPage(QWidget):
         self.write_btn.setEnabled(not self.saving and bool(now.title))
         self.write_btn.setToolTip("" if now.title else "제목을 먼저 정해 주세요")
         self.ask_btn.setEnabled(bool(now.keyword and now.kind) and not busy and not self.saving)
-        self.ask_btn.setText("✨ 지금 키워드·메모로 제목 다시 받기" if self.pane.session else "✨ 제목 후보 받기")
+        self.ask_btn.setText("🔄 지금 키워드·메모로 다시 받기" if self.pane.session else "✨ 제목 후보 받기")
+        set_role(self.ask_btn, "" if self.pane.session or now.title else "primary")
+        set_role(self.write_btn, "primary" if now.title and not self.dirty() else "")
         self.form_btn.setEnabled(not now.memo.strip() and now.kind in self.data.forms)
         same = [r for r in self.data.rows if r.key != self.row.key and now.keyword and _squash(r.keyword) == _squash(now.keyword)]
         self.dup.show_text(f"같은 키워드가 이미 있어요: {same[0].keyword} ({same[0].status or '상태 없음'})" if same else "")
         self.pane.sync()
         self._fill_choices(busy)
+        self.choices_label.setVisible(self.choices.count() > 0)
 
     def _fill_choices(self, busy: bool) -> None:
         while self.choices.count():
@@ -188,11 +196,11 @@ class KeywordsPage(QWidget):
         if busy or not self.pane.session:
             return
         answers = [m.content for m in self.pane.session.conv.messages if m.role == "assistant"]
-        for t in next((found for a in reversed(answers) if (found := parse_titles(a))), []):
-            chosen = t == self.title.text().strip()
-            b = button(("✅  " if chosen else "○  ") + t.replace("&", "&&"), tip="누르면 글 제목 칸에 들어갑니다",
-                       slot=lambda _c, t=t: self.title.setText(t))
-            b.setStyleSheet("text-align: left;")
+        found_titles = next((found for a in reversed(answers) if (found := parse_titles(a))), [])
+        for n, t in enumerate(found_titles, 1):
+            b = button(f"{n}번", "chip", f"{t}\n(누르면 글 제목 칸에 들어갑니다)", lambda _c, t=t: self.title.setText(t))
+            b.setCheckable(True)
+            b.setChecked(t == self.title.text().strip())
             self.choices.addWidget(b)
 
     # ---- 동작 -----------------------------------------------------

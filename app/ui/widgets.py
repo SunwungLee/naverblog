@@ -32,6 +32,13 @@ def button(label: str, role: str = "", tip: str = "", slot=None) -> QPushButton:
     return b
 
 
+def set_role(b: QPushButton, role: str) -> None:
+    """버튼 강조를 바꾼다. 다음에 누를 버튼만 "primary" 로 둔다."""
+    if b.objectName() != role:
+        b.setObjectName(role)
+        repolish(b)
+
+
 def divider() -> QFrame:
     line = QFrame()
     line.setObjectName("divider")

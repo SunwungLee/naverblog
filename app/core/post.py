@@ -97,14 +97,45 @@ def _read(path: Path) -> str:
         return ""
 
 
-def draft_markdown(folder: Path) -> str:
-    """미리보기용. 소제목(■)을 제목으로, 줄바꿈을 그대로 보이게 바꾼다."""
-    out = []
-    for line in _read(folder / DRAFT).splitlines():
-        line = re.sub(r"^■\s*", "### ", line)
-        table = line.lstrip().startswith("|")
-        out.append(line if table or not line.strip() or line.startswith("#") else line + "  ")
-    return "\n".join(out)
+def draft_preview(folder: Path) -> tuple[str, int]:
+    """(미리보기 HTML, 글자 수). 줄 나눔은 최종본(tools/build_post.py)과, 글자 수는 점검(check_post.py)과 같게 센다."""
+    raw = _read(folder / DRAFT).replace("\r\n", "\n")
+    body, _, memo = raw.partition("\n---")
+    if not body.strip():
+        return "", 0
+    check_post, _ = _tools()
+    import build_post
+    mark = '<span style="background-color:#fff3a3; color:#333333;">{}</span>'
+    inline = lambda s: build_post._inline(s, mark)
+    para = lambda s, extra="": f'<p style="margin:0 0 14px 0; {extra}">{s}</p>'
+
+    first, _, rest = body.strip().partition("\n")
+    if first.startswith("#"):
+        out = [para(inline(first.lstrip("# ")), "font-size:17px; font-weight:700;")]
+    else:
+        out, rest = [], body.strip()
+    for block in re.split(r"\n\s*\n", rest.strip()):
+        lines = [x.strip() for x in block.split("\n") if x.strip()]
+        while lines:
+            kind = lambda x: "소제목" if x.startswith("■") else "표" if x.startswith("|") else \
+                             "목록" if build_post.ITEM.match(x) else "글"
+            n = next((i for i, x in enumerate(lines) if kind(x) != kind(lines[0])), len(lines))
+            run, now, lines = lines[:n], kind(lines[0]), lines[n:]
+            if now == "소제목":
+                out += [para("■ " + inline(x.lstrip("■ ")), "margin-top:12px; font-size:15px; font-weight:700;") for x in run]
+            elif now == "표":
+                rows = [x.strip("|").split("|") for x in run if not build_post.RULE.match(x)]
+                cells = "".join("<tr>" + "".join(f"<td>{inline(c.strip())}</td>" for c in r) + "</tr>" for r in rows)
+                out += [f'<table border="1" cellspacing="0" cellpadding="6">{cells}</table>', para("")]
+            elif now == "목록":
+                found = [build_post.ITEM.match(x) for x in run]
+                out.append(para("<br>".join((f"{m[1]}. " if m[1] else "· ") + inline(m[2]) for m in found)))
+            else:
+                out += [para("<br>".join(inline(x) for x in one)) for one in build_post._sentences(run)]
+    tags = re.search(r"^\**태그\**:\**\s*(#.+)$", memo, re.M)
+    if tags:
+        out.append(para(inline(tags[1].strip()), "margin-top:12px;"))
+    return "".join(out), len(re.sub(r"\[\d+\]", "", check_post.draft_body(raw)))
 
 
 def draft_title(folder: Path) -> str:

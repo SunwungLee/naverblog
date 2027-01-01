@@ -1,7 +1,7 @@
 """설정 창: 구글 시트 연결, 일반(테마·모델·Claude 경로)."""
 from __future__ import annotations
 
-from PyQt6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout,
+from PyQt6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout,
                              QLineEdit, QTabWidget, QVBoxLayout, QWidget)
 
 from core.settings import AppSettings
@@ -22,7 +22,7 @@ class SettingsDialog(QDialog):
         sheet = QWidget()
         sf = QFormLayout(sheet)
         sf.addRow(text("시트에 붙인 앱스 스크립트의 웹 앱 주소와 연결 키를 넣습니다. 만드는 방법은 app/README.md 에 있습니다.\n"
-                       "키는 이 PC 의 app/data/settings.json 에만 저장됩니다.", "muted", wrap=True))
+                       "주소와 키는 이 PC 의 app/data/secrets.json 에만 저장됩니다. (git 에 올라가지 않음)", "muted", wrap=True))
         self.url = QLineEdit(settings.sheet_url)
         self.url.setPlaceholderText("https://script.google.com/macros/s/…/exec")
         self.key = QLineEdit(settings.sheet_key)
@@ -56,12 +56,15 @@ class SettingsDialog(QDialog):
         tabs = QTabWidget()
         tabs.addTab(sheet, "구글 시트")
         tabs.addTab(general, "일반")
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self._save)
-        buttons.rejected.connect(self.reject)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        buttons.addWidget(button("취소", slot=self.reject))
+        save = button("저장", "primary", slot=self._save)
+        save.setDefault(True)
+        buttons.addWidget(save)
         lay = QVBoxLayout(self)
         lay.addWidget(tabs)
-        lay.addWidget(buttons)
+        lay.addLayout(buttons)
 
     def _closed(self, *_a) -> None:
         self._open = False

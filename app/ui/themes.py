@@ -133,6 +133,9 @@ def _qss(c: dict) -> str:
     QPushButton#primary {{ background: {ACCENT}; color: white; border: none; font-weight: 700; }}
     QPushButton#primary:hover {{ background: #0e8f70; }}
     QPushButton#primary:disabled {{ background: {c['border']}; color: {c['muted']}; }}
+    QPushButton#chip {{ padding: 7px 11px; }}
+    QPushButton#chip:checked {{ background: {c['accent_soft']}; color: {c['accent_text']}; border: 1px solid {ACCENT};
+                               font-weight: 700; }}
     QPushButton#danger {{ background: transparent; color: {c['red_fg']}; border: 1px solid {c['red_fg']}; }}
     QPushButton#danger:hover {{ background: {c['red_bg']}; }}
     QPushButton#danger:disabled {{ color: {c['muted']}; border-color: {c['border']}; background: transparent; }}

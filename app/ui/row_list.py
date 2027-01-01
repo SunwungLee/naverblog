@@ -29,6 +29,8 @@ class RowList(Card):
         self.list = QListWidget()
         self.list.setObjectName("plain")
         self.list.setWordWrap(True)
+        self.list.setResizeMode(QListWidget.ResizeMode.Adjust)          # 창 폭이 바뀌면 줄바꿈을 다시 계산
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.itemClicked.connect(lambda it: self.picked.emit(it.data(Qt.ItemDataRole.UserRole)))
         self.body.addLayout(row)
         self.body.addWidget(self.list, 1)
