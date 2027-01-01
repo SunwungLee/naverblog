@@ -111,8 +111,9 @@ def check_images(d: Path, body: str) -> list[str]:
                        encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     if r.returncode:
         return [f"❌ 이미지: {x}" for x in r.stderr.strip().split("\n")]
-    print(f"- 이미지 {len(r.stdout.split(chr(10))) - 1}장 만듦 (글 폴더)")
-    return []
+    lines = r.stdout.splitlines()
+    print(f"- 이미지 {sum(x.endswith('.png') for x in lines)}장 만듦 (글 폴더)")
+    return [x for x in lines if x.startswith("⚠️")]
 
 
 def block(s: str, tag: str) -> str:

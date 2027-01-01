@@ -2,8 +2,9 @@
 
     python tools/make_images.py "output/글 폴더"          # 폴더의 images.json → 같은 폴더의 00-대표.png, 01-본문.png …
 
+images.json 에 "근거" 가 있으면 공식 PDF 의 해당 부분도 01-출처.png … 로 만든다. (capture_pdf.py)
 틀(위치·크기·글꼴·색)은 이 파일에 고정되어 있고, images.json 에는 글자만 적는다.
-쓰는 법은 prompts/07-이미지지침.md. 설치할 것은 없고 Chrome 이나 Edge 가 있으면 된다.
+쓰는 법은 prompts/07-이미지지침.md. Chrome 이나 Edge 가 있으면 된다. ("근거" 캡처에는 poppler 도 필요)
 """
 from __future__ import annotations
 
@@ -16,6 +17,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import capture_pdf  # noqa: E402
 
 FONTS = Path(__file__).resolve().parent.parent / "templates" / "images" / "fonts"
 SIZE = 1080
@@ -210,13 +214,45 @@ def find_browser() -> str:
     sys.exit("Chrome 이나 Edge 를 찾지 못했어요. CHROME_PATH 에 실행 파일 위치를 넣어 주세요.")
 
 
-def run(browser: str, profile: str, src: Path, *args: str) -> str:
+def run(browser: str, profile: str, src: Path, *args: str, height: int = SIZE) -> str:
     cmd = [browser, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1",
-           f"--user-data-dir={profile}", f"--window-size={SIZE},{SIZE}", "--virtual-time-budget=5000"]
+           f"--user-data-dir={profile}", f"--window-size={SIZE},{height}", "--virtual-time-budget=5000"]
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         cmd.append("--no-sandbox")
     r = subprocess.run(cmd + [*args, src.as_uri()], capture_output=True, timeout=90)
     return r.stdout.decode("utf-8", "replace")
+
+
+def captures(data: dict, sections: int, blog: str, out: Path, tmp: Path) -> tuple[list, set]:
+    """"근거" 항목을 (이름, HTML 파일, 높이) 로. 둘째 값은 새로 못 만들어 남겨 둘 예전 이미지 이름."""
+    made, keep, used = [], set(), set()
+    font = (FONTS / "Pretendard-Regular.woff2").as_uri()
+    for i, item in enumerate(items(data, "근거", 0, 3, "공통"), 1):
+        where = f"근거 {i}"
+        n = item.get("번호") if isinstance(item, dict) else None
+        if type(n) is not int or not 1 <= n <= sections or n in used:
+            errors.append(f"{where} '번호': 1~{sections} 의 소제목 번호를 겹치지 않게 적어 주세요")
+            continue
+        used.add(n)
+        name = f"{n:02d}-출처"
+        work = tmp / name
+        work.mkdir()
+        try:
+            content, height = capture_pdf.capture(item, blog, work, font)
+        except capture_pdf.Skip as e:
+            if (out / f"{name}.png").is_file():
+                keep.add(f"{name}.png")
+                print(f"⚠️ {where}: {e}. 전에 만든 {name}.png 를 그대로 둬요")
+            else:
+                errors.append(f"{where}: {e}")
+            continue
+        except ValueError as e:
+            errors.append(f"{where}: {e}")
+            continue
+        src = work / "page.html"
+        src.write_text(content, encoding="utf-8")
+        made.append((name, src, height))
+    return made, keep
 
 
 def main() -> None:
@@ -259,15 +295,17 @@ def main() -> None:
             if over[1]:
                 from urllib.parse import unquote
                 errors.append(f"{name}: 글자가 칸을 넘어요. 더 짧게 써 주세요 → {unquote(over[1])}")
-            made.append((name, src))
+            made.append((name, src, SIZE))
+        proofs, keep = captures(data, len(body), blog, out, Path(tmp))
+        made += proofs
         if errors:
             sys.exit("\n".join(errors))
         for old in out.glob("*.png"):
-            if re.fullmatch(r"\d\d-(대표|본문)\.png", old.name):
+            if re.fullmatch(r"\d\d-(대표|본문|출처)\.png", old.name) and old.name not in keep:
                 old.unlink()
-        for name, src in made:
+        for name, src, height in made:
             png = out / f"{name}.png"
-            run(browser, tmp, src, f"--screenshot={png}")
+            run(browser, tmp, src, f"--screenshot={png}", height=height)
             if not png.is_file():
                 sys.exit(f"{name}: PNG 를 저장하지 못했어요")
             print(png)

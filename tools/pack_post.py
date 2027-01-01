@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "output"
+IMAGE = r"\d\d-(대표|본문|출처)\.png"
 
 
 def ref(path):
@@ -26,7 +27,8 @@ def make_zip(folder):
     folder = folder.resolve()
     if folder.parent != OUTPUT or not folder.is_dir():
         raise ValueError("output/ 바로 아래의 글 폴더만 보관합니다.")
-    files = sorted(p for p in folder.iterdir() if p.is_file() and (p.suffix in (".md", ".html") or p.name == "images.json"))
+    files = sorted(p for p in folder.iterdir() if p.is_file() and (p.suffix in (".md", ".html") or p.name == "images.json"
+                                                  or re.fullmatch(r"\d\d-출처\.png", p.name)))  # 출처 캡처는 PC 에서 다시 못 만들 수 있다
     posts = [p for p in files if p.suffix == ".html" and p.name != "06-final.html"]
     if len(posts) != 1:
         raise ValueError(f"완성본(글 제목.html)이 1개여야 합니다. 지금 {len(posts)}개.")
@@ -47,7 +49,7 @@ def pack(folder):
     print(f"작업 파일 이름: {target.name}\n작업 파일: {ref(target)}")
     print(f"드라이브 글 폴더 이름: {post.stem}")  # 완성본과 이미지를 함께 담는다
     if (folder / "images.json").is_file():
-        pngs = [p for p in sorted(folder.glob("*.png")) if re.fullmatch(r"\d\d-(대표|본문)\.png", p.name)]
+        pngs = [p for p in sorted(folder.glob("*.png")) if re.fullmatch(IMAGE, p.name)]
         for png in pngs:
             print(f"이미지 이름: {png.name}\n이미지: {ref(png)}")
         if pngs:  # PC 에 한 번에 내려받는 묶음. PNG 는 이미 압축돼 있어 그대로 담는다
@@ -66,7 +68,8 @@ def extract(archive, suffix=False):
         names = [i.filename for i in z.infolist() if not i.is_dir()]
         parts = [PurePosixPath(n).parts for n in names]
         # 폴더 하나 + 글 파일만 받는다. (밖으로 나가는 경로를 막는다)
-        ok = names and all(len(p) == 2 and ".." not in p and "\\" not in n and (n.endswith((".md", ".html")) or p[-1] == "images.json")
+        ok = names and all(len(p) == 2 and ".." not in p and "\\" not in n and (n.endswith((".md", ".html")) or p[-1] == "images.json"
+                                                                    or re.fullmatch(r"\d\d-출처\.png", p[-1]))
                            for n, p in zip(names, parts)) and len({p[0] for p in parts}) == 1
         if not ok or parts[0][0] in ("/", "."):
             raise ValueError("글 작업 파일 형식이 아닙니다. 풀지 않았습니다.")

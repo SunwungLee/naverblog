@@ -132,7 +132,7 @@ def final_html(folder: Path) -> Path | None:
 
 def images_zip(folder: Path) -> Path | None:
     """정보형의 이미지 묶음. 이미지가 없으면 None."""
-    pngs = [p for p in sorted(folder.glob("*.png")) if re.fullmatch(r"\d\d-(대표|본문)\.png", p.name)]
+    pngs = [p for p in sorted(folder.glob("*.png")) if re.fullmatch(r"\d\d-(대표|본문|출처)\.png", p.name)]
     if not pngs:
         return None
     target = OUTPUT_DIR / f"{folder.name}-images.zip"
