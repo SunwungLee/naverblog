@@ -303,8 +303,14 @@ class MainWindow(QMainWindow):
 
     def _done(self) -> None:
         row, blog, client = self.page.row, self.blog, self.client
-        if QMessageBox.question(self, "발행 완료", f"'{row.title or row.keyword}'\n네이버에 올렸나요? 시트를 '발행 완료' 로 바꿉니다."
-                                ) != QMessageBox.StandardButton.Yes:
+        ask = QMessageBox(QMessageBox.Icon.Question, "발행 완료", f"'{row.title or row.keyword}'\n\n"
+                          "네이버에 이미 올린 글인가요?\n시트를 '발행 완료' 로 바꾸고 목록에서 뺍니다.", parent=self)
+        yes = ask.addButton("네, 올렸어요", QMessageBox.ButtonRole.AcceptRole)
+        no = ask.addButton("취소", QMessageBox.ButtonRole.RejectRole)
+        ask.setDefaultButton(no)                 # Enter 를 눌러도 바뀌지 않게
+        ask.setEscapeButton(no)
+        ask.exec()
+        if ask.clickedButton() is not yes:
             return
 
         def done(_r) -> None:

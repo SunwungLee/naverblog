@@ -38,8 +38,16 @@ ROLE_COLORS = {"user": "#3b82f6", "assistant": ACCENT, "notice": "#d97706"}
 FONT_FAMILIES = ["Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI"]
 
 
+_current = THEMES["dark"]
+
+
 def colors(name: str) -> dict:
     return THEMES.get(name, THEMES["dark"])
+
+
+def current() -> dict:
+    """지금 적용된 테마 색. 스타일시트를 쓰지 못하고 직접 그리는 부품이 쓴다."""
+    return _current
 
 
 def _font() -> QFont:
@@ -50,7 +58,8 @@ def _font() -> QFont:
 
 
 def apply_theme(app: QApplication, name: str) -> None:
-    c = colors(name)
+    global _current
+    c = _current = colors(name)
     app.setStyle("Fusion")
     app.setFont(_font())
     pal = QPalette()
@@ -144,6 +153,8 @@ def _qss(c: dict) -> str:
     QPushButton#ghost, QToolButton#ghost {{ background: transparent; border: none; color: {c['muted']};
                        padding: 6px 10px; border-radius: 8px; }}
     QPushButton#ghost:hover, QToolButton#ghost:hover {{ background: {c['hover']}; color: {c['text']}; }}
+    QPushButton#ghost::menu-indicator {{ image: none; width: 0; }}
+    QMenu::item:disabled {{ color: {c['muted']}; }}
     QPushButton#ghost:disabled {{ color: {c['border']}; background: transparent; }}
     QToolButton#tool::menu-indicator, QToolButton#ghost::menu-indicator {{ image: none; width: 0; }}
 

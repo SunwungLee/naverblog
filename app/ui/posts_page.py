@@ -4,13 +4,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import (QHBoxLayout, QListWidget, QListWidgetItem, QSplitter, QTextBrowser, QVBoxLayout,
-                             QWidget)
+from PyQt6.QtWidgets import (QHBoxLayout, QListWidget, QListWidgetItem, QMenu, QSplitter, QTextBrowser,
+                             QVBoxLayout, QWidget)
 
 from core import post
 from core.sheet import KINDS, PICKED, READY, WRITING, SheetData, SheetRow
 
 from .chat_pane import ChatPane
+from .post_list import PostDelegate, subtitle
 from .session import ChatSession
 from .widgets import Banner, Card, EmptyState, SegmentedControl, button, set_role, text
 
@@ -53,7 +54,9 @@ class PostsPage(QWidget):
         bar.addStretch()
         self.list = QListWidget()
         self.list.setObjectName("plain")
-        self.list.setWordWrap(True)
+        self.list.setItemDelegate(PostDelegate(self.list))
+        self.list.setMouseTracking(True)
+        self.list.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
         self.list.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.itemSelectionChanged.connect(self._picked)
@@ -68,44 +71,40 @@ class PostsPage(QWidget):
         self.pane = ChatPane(empty, "예) 도입부를 짧게 / 아이가 처음엔 싫어했다는 얘기를 넣어 줘")
         self.pane.hide()
 
-        # ---- 고른 글 (미리보기는 고칠 때만)
-        self.card = Card("글을 골라 주세요", " ")
+        # ---- 고른 글: 제목과 버튼을 목록 위 얇은 줄 하나에 모은다
+        self.card = Card("글을 골라 주세요", " ", margins=12)
+        self.card.title_label.setWordWrap(True)
         self.close_btn = button("대화 닫기", "ghost", slot=lambda: self.show_chat(False))
-        self.card.actions.addWidget(self.close_btn)
-        self.note = Banner("amber")
-        self.preview = QTextBrowser()
-        self.preview.setOpenExternalLinks(True)
         self.fix_btn = button("✏️ 고치기", tip="AI 와 대화하며 고칩니다", slot=self.fix_requested.emit)
         self.open_btn = button("🌐 글 열기", "primary", "브라우저에서 열어 복사해 네이버에 붙여 넣습니다", self.open_requested.emit)
         self.images_btn = button("🖼 글 이미지", slot=self.images_requested.emit)
         self.save_btn = button("💾 다시 저장", "primary", "고친 글을 드라이브와 시트에 올립니다", self.save_requested.emit)
-        self.done_btn = button("✅ 발행 완료", tip="네이버에 올린 뒤 누릅니다", slot=self.done_requested.emit)
-        foot = QHBoxLayout()
-        for b in (self.fix_btn, self.open_btn, self.images_btn):
-            foot.addWidget(b)
-        foot.addStretch()
-        foot2 = QHBoxLayout()
-        foot2.addWidget(self.save_btn)
-        foot2.addStretch()
-        foot2.addWidget(self.done_btn)
+        # 발행 완료는 실수로 누르지 않게 메뉴 안에 둔다
+        self.more_btn = button("더보기 ▾", "ghost", "발행 완료로 바꾸기")
+        menu = QMenu(self.more_btn)
+        menu.setToolTipsVisible(True)
+        self.done_act = menu.addAction("✅ 발행 완료로 바꾸기", self.done_requested.emit)
+        self.more_btn.setMenu(menu)
+        for b in (self.close_btn, self.fix_btn, self.images_btn, self.open_btn, self.save_btn, self.more_btn):
+            self.card.actions.addWidget(b)
+        self.note = Banner("amber")
         self.card.body.addWidget(self.note)
+
+        # ---- 미리보기 (고칠 때만)
+        self.preview = QTextBrowser()
+        self.preview.setOpenExternalLinks(True)
         self.preview.hide()
-        self.card.body.addWidget(self.preview, 1)
-        self.gap = QWidget()                 # 미리보기가 없을 때 버튼을 위로 붙인다
-        self.card.body.addWidget(self.gap, 1)
-        self.card.body.insertLayout(1, foot)
-        self.card.body.insertLayout(2, foot2)
 
         self.split = QSplitter()
-        for w in (self.list_card, self.pane, self.card):
+        for w in (self.list_card, self.pane, self.preview):
             self.split.addWidget(w)
-        self.split.setSizes([940, 0, 460])
         self.split.setStretchFactor(0, 1)
         self.split.setChildrenCollapsible(False)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 12, 12, 12)
         lay.setSpacing(10)
         lay.addLayout(top)
+        lay.addWidget(self.card)
         lay.addWidget(self.split, 1)
         self._fill()
 
@@ -133,12 +132,8 @@ class PostsPage(QWidget):
         current = None
         for r in self._shown():
             head = r.title or r.keyword
-            sub = [r.keyword] if r.title else []
-            if r.status != READY:
-                sub.append(r.status)
-            else:
-                sub += [x for x in (r.done_at, r.score and f"{r.score}점") if x]
-            item = QListWidgetItem(f"{head}\n{' · '.join(sub)}" if sub else head)
+            item = QListWidgetItem(head)        # 모양은 PostDelegate 가 그린다
+            item.setToolTip("\n".join(x for x in (head, subtitle(r)) if x))
             item.setData(Qt.ItemDataRole.UserRole, r)
             self.list.addItem(item)
             if r.id == keep:
@@ -170,10 +165,10 @@ class PostsPage(QWidget):
             return
         self.pane.setVisible(on)
         self.preview.setVisible(on)
-        self.gap.setVisible(not on)
         self.split.setStretchFactor(0, 0 if on else 1)
-        self.split.setStretchFactor(2, 1 if on else 0)
-        self.split.setSizes([300, 560, 540] if on else [940, 0, 460])
+        for i in (1, 2):                     # 창을 줄이면 대화와 미리보기가 같이 줄어든다
+            self.split.setStretchFactor(i, 1 if on else 0)
+        self.split.setSizes([320, 560, 520] if on else [1400, 0, 0])
         self.refresh()
 
     def show_session(self, session: ChatSession | None) -> None:
@@ -213,13 +208,13 @@ class PostsPage(QWidget):
         self.images_btn.setVisible(info_kind)
         self.images_btn.setEnabled(ready and idle)
         self.images_btn.setToolTip("이미지가 없습니다. 누르면 다시 만듭니다" if no_images else "이미지 묶음을 다운로드 폴더에 받습니다")
-        self.done_btn.setVisible(ready)
+        self.more_btn.setVisible(ready)
         set_role(self.open_btn, "missingButton" if no_post else "" if self.edited else "primary")
         set_role(self.images_btn, "missingButton" if no_images else "")
         self.save_btn.setVisible(ready and (self.edited or self.saving))
         self.save_btn.setEnabled(idle)
         self.save_btn.setText("저장하는 중…" if self.saving else "💾 다시 저장")
-        self.done_btn.setEnabled(idle and not self.edited and not no_post)
-        self.done_btn.setToolTip("먼저 [다시 저장] 을 눌러 주세요" if self.edited else "네이버에 올린 뒤 누릅니다")
+        self.done_act.setEnabled(idle and not self.edited and not no_post)
+        self.done_act.setToolTip("먼저 [다시 저장] 을 눌러 주세요" if self.edited else "네이버에 올린 뒤 누릅니다")
         self.close_btn.setVisible(editing)
         self.pane.sync()
