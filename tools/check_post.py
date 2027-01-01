@@ -101,7 +101,7 @@ def check_captures(d: Path) -> list[str]:
     if not rows:
         return ["⚠️ '## 캡처할 곳' 목록이 없음 (새 정보형 글은 초안의 '---' 아래에 적는다)"]
     research = read(d / "01-research.md") if (d / "01-research.md").exists() else None
-    bad = []
+    bad = [f"⚠️ 캡처할 곳이 {len(rows)}개 (소제목당 1~2곳, 많아야 8개)"] if len(rows) > 8 else []
     for r in rows:
         if len(r) != 4 or not all(r) or not r[2].startswith(("https://", "http://")):
             bad.append(f"❌ 캡처할 곳은 '- 소제목 | 기관 「자료」 | 주소 | 찾을 곳' 으로 적는다: {' | '.join(r)[:60]}")
