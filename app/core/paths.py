@@ -8,11 +8,11 @@ from pathlib import Path
 
 
 def _find_project_root() -> Path:
-    """소스 실행이면 app 의 상위 폴더. 실행 파일(.exe)이면 exe 위치에서 위로 CLAUDE.md 를 찾는다."""
+    """소스 실행이면 app 의 상위 폴더. 실행 파일(.exe)이면 exe 위치에서 위로 CLAUDE.md 와 prompts/ 가 함께 있는 곳을 찾는다."""
     if getattr(sys, "frozen", False):
         start = Path(sys.executable).resolve().parent
         for d in (start, *start.parents):
-            if (d / "CLAUDE.md").exists():
+            if (d / "CLAUDE.md").exists() and (d / "prompts").is_dir():   # app/CLAUDE.md 와 헷갈리지 않게
                 return d
         return start
     return Path(__file__).resolve().parent.parent.parent
