@@ -29,12 +29,12 @@ app/                   (PC 앱. .venv/ 와 data/ 는 빼고 복사. data/secrets
 1. 새 위치에서 `claude` 실행 (반드시 프로젝트 루트에서)
 2. `/memory` → CLAUDE.md 가 보이는지
 3. `/agents` → researcher, title-writer, planner, blog-writer, reviewer 5개
-4. `/` 입력 → `blog`, `blog-step`, `ideas`, `sheet` 명령이 목록에 보이는지
+4. `/` 입력 → `blog`, `blog-step`, `ideas`, `expand`, `sheet` 명령이 목록에 보이는지
 5. `/permissions` → `.env` 차단 규칙이 보이는지
 6. 짧은 주제로 1편 돌려 `output/날짜-주제/` 에 00~05 파일과 최종본이 생기는지. 정보형은 `00-대표.png` 같은 이미지도 생기는지 (Chrome 이나 Edge 필요) (최종본은 `글 제목.html`, 첫 줄 다음에 `<!-- naver-post-template v6 -->`)
 7. `글 제목.html` 더블클릭 → 섹션별 [소제목 복사](네이버 소제목 서식)·[본문 복사] → 네이버 에디터에 붙여넣어 소제목·표가 유지되는지
 8. `run_app.bat` 더블클릭 → 설정에 웹 앱 주소와 연결 키를 넣고 [연결 확인] (이미 배포한 주소와 키를 그대로 쓴다. 키를 새로 만들면 예전 PC 의 키는 막힌다)
-9. `/ideas`·`/sheet` 를 쓰려면 Claude 에 구글 드라이브·시트가 연결되어 있는지
+9. `/ideas`·`/expand`·`/sheet` 를 쓰려면 Claude 에 구글 드라이브·시트가 연결되어 있는지
 
 ## 3. 환경에 따라 바꿀 수 있는 것
 

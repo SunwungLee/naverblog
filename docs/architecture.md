@@ -28,7 +28,7 @@
 └── .claude/
     ├── settings.json         ← 권한 (.env 읽기 차단, output/ 쓰기 허용) + 단계 모델 강제 hook
     ├── hooks/                ← force_agent_model.py (에이전트 호출 시 model 값 제거)
-    ├── commands/             ← /blog, /blog-step, /ideas, /sheet, PC 앱 전용 /app-fix
+    ├── commands/             ← /blog, /blog-step, /ideas, /expand, /sheet, PC 앱 전용 /app-fix
     ├── rules/                ← 공통 규칙 4개 (글쓰기·품질·SEO·자동화)
     ├── agents/               ← 서브 에이전트 5개 (각 파일 model: 로 단계별 모델 지정)
     └── skills/               ← 작업 방법 4개 + 보조 기준표
