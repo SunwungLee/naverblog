@@ -47,9 +47,15 @@ def pack(folder):
     print(f"작업 파일 이름: {target.name}\n작업 파일: {ref(target)}")
     print(f"드라이브 글 폴더 이름: {post.stem}")  # 완성본과 이미지를 함께 담는다
     if (folder / "images.json").is_file():
-        for png in sorted(folder.glob("*.png")):
-            if re.fullmatch(r"\d\d-(대표|본문)\.png", png.name):
-                print(f"이미지 이름: {png.name}\n이미지: {ref(png)}")
+        pngs = [p for p in sorted(folder.glob("*.png")) if re.fullmatch(r"\d\d-(대표|본문)\.png", p.name)]
+        for png in pngs:
+            print(f"이미지 이름: {png.name}\n이미지: {ref(png)}")
+        if pngs:  # PC 에 한 번에 내려받는 묶음. PNG 는 이미 압축돼 있어 그대로 담는다
+            bundle = OUTPUT / f"{folder.resolve().name}-images.zip"
+            with zipfile.ZipFile(bundle, "w") as z:
+                for png in pngs:
+                    z.write(png, png.name)
+            print(f"이미지 묶음 이름: {post.stem} 이미지.zip\n이미지 묶음: {ref(bundle)}")
     return 0
 
 
