@@ -21,8 +21,7 @@ FONTS = Path(__file__).resolve().parent.parent / "templates" / "images" / "fonts
 SIZE = 1080
 
 # ── 고정 값 ──────────────────────────────────────────────
-SERIES = "아빠의 육아 노트"
-SIGN = "GloryPAPA 영광아빠"
+SERIES = {"글로리파파": "아빠의 육아 노트"}  # 블로그별 대표 머리글. 없는 블로그는 분류만 적는다
 # 색은 라벤더 하나로 통일 (블로그 대문 색). 분류가 달라도 바꾸지 않는다
 ACCENT, MARKER = "#7D63A8", "#E0D3F0"  # 글자·선 강조색, 형광펜
 COVER_BG, BODY_BG = "#D4C4E4", "#F4F0F9"
@@ -44,26 +43,43 @@ errors: list[str] = []
 
 
 def text(data: dict, key: str, limit: int, where: str, required: bool = True) -> str:
-    v = str(data.get(key, "")).strip()
+    v = data.get(key, "")
+    if not isinstance(v, str):
+        errors.append(f"{where} '{key}': 따옴표로 묶은 글자를 넣어 주세요 (지금: {json.dumps(v, ensure_ascii=False)})")
+        return ""
+    v = v.strip()
     if required and not v:
-        errors.append(f"{where}: '{key}' 칸이 비었어요")
+        errors.append(f"{where} '{key}': 칸이 비었어요")
     if len(v) > limit:
-        errors.append(f"{where}: '{key}' 는 {limit}자 이내 (지금 {len(v)}자: {v})")
+        errors.append(f"{where} '{key}': {limit}자 이내로 써 주세요 (지금 {len(v)}자: {v})")
     return html.escape(v)
 
 
 def items(data: dict, key: str, low: int, high: int, where: str) -> list:
-    v = data.get(key) or []
+    v = data.get(key, [])
+    if not isinstance(v, list):
+        errors.append(f"{where} '{key}': [ ] 로 묶은 목록이어야 해요")
+        return []
     if not low <= len(v) <= high:
-        errors.append(f"{where}: '{key}' 는 {low}~{high}개 (지금 {len(v)}개)")
+        errors.append(f"{where} '{key}': {low}~{high}개여야 해요 (지금 {len(v)}개)")
     return v[:high]
+
+
+def cells(row, limits: list, where: str) -> tuple[list, bool]:
+    """항목 한 줄 [글자, …, 강조(선택)] 을 확인해 (글자들, 강조) 를 돌려준다."""
+    n = len(limits)
+    if not (isinstance(row, list) and len(row) in (n, n + 1) and (len(row) == n or isinstance(row[n], bool))):
+        shape = ", ".join(name for name, _ in limits)
+        errors.append(f"{where} '항목': 한 줄은 [{shape}] 또는 [{shape}, true] 여야 해요 (지금: {json.dumps(row, ensure_ascii=False)})")
+        return [""] * n, False
+    return [text({name: row[i]}, name, limit, where) for i, (name, limit) in enumerate(limits)], len(row) > n and row[n]
 
 
 def box(x: int, y: int, w: int, body: str, style: str = "", cls: str = "fit") -> str:
     return f'<div class="a {cls}" style="left:{x}px;top:{y}px;width:{w}px;{style}">{body}</div>'
 
 
-def page(body: str, basis: str, is_cover: bool) -> str:
+def page(body: str, blog: str, basis: str, is_cover: bool) -> str:
     faces = "".join(
         f"@font-face{{font-family:{fam};font-weight:{w};src:url('{(FONTS / f).as_uri()}')}}"
         for fam, w, f in (("P", 400, "Pretendard-Regular.woff2"), ("P", 800, "Pretendard-ExtraBold.woff2"),
@@ -79,51 +95,58 @@ html,body{{width:{SIZE}px;height:{SIZE}px;overflow:hidden;background:{COVER_BG i
         paper += (f'<div class="a" style="left:430px;top:52px;width:220px;height:54px;background:{ACCENT};opacity:.35;transform:rotate(-2.5deg)"></div>'
                   f'<div class="a" style="left:958px;top:118px;width:96px;height:96px;border-radius:50%;background:{DOTS[0]}"></div>'
                   f'<div class="a" style="left:28px;top:790px;width:72px;height:72px;border-radius:50%;background:{DOTS[1]}"></div>')
+    sign = box(128, 945, 480, html.escape(blog), "font-size:36px;line-height:1.2", "fit h")  # 모든 이미지에 블로그 이름
     stamp = box(628, 946, 324, f"{basis} 기준", "font-size:26px;color:#8B8478;text-align:right")
     # 글자가 칸을 넘으면 body 에 표시를 남긴다
     check = """<script>document.fonts.ready.then(()=>{const o=[...document.querySelectorAll('.fit')]
 .filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.innerText.trim().replace(/\\s+/g,' '));
 document.body.setAttribute('data-over',encodeURIComponent(o.join(' / ')))})</script>"""
-    return f'<!doctype html><meta charset="utf-8"><style>{css}</style><body>{paper}{body}{stamp}{check}</body>'
+    return f'<!doctype html><meta charset="utf-8"><style>{css}</style><body>{paper}{body}{sign}{stamp}{check}</body>'
 
 
-def marked(s: str, word: str) -> str:
-    return s.replace(word, f'<span class="hl">{word}</span>', 1) if word else s
+def marked(d: dict, where: str) -> str:
+    """제목에서 '강조' 낱말에 형광펜. 글자로 바꾸기 전에 나눠야 & 같은 기호가 깨지지 않는다."""
+    title = html.unescape(text(d, "제목", 16, where))
+    word = html.unescape(text(d, "강조", 16, where, required=False))
+    if not word:
+        return html.escape(title)
+    if word not in title:
+        errors.append(f"{where} '강조': 제목에 없는 말이에요 ({word})")
+        return html.escape(title)
+    head, _, tail = title.partition(word)
+    return f'{html.escape(head)}<span class="hl">{html.escape(word)}</span>{html.escape(tail)}'
 
 
-def cover(d: dict, kind: str) -> str:
+def cover(d: dict, kind: str, blog: str) -> str:
     w = "대표"
-    lines = [text({"줄": x}, "줄", 10, w) for x in items(d, "제목", 3, 3, w)]
+    lines = [text({"제목 줄": x}, "제목 줄", 10, w) for x in items(d, "제목", 3, 3, w)]
     if len(lines) == 3:
         lines[1] = f'<span class="hl">{lines[1]}</span>'
-    drawing = DRAWINGS.get(d.get("그림", ""))
+    drawing = DRAWINGS.get(str(d.get("그림", "")))
     if not drawing:
-        errors.append(f"{w}: '그림' 은 {', '.join(DRAWINGS)} 중 하나")
-    return (box(128, 150, 824, f"{SERIES} · {kind}", "font-size:42px", "fit h c")
+        errors.append(f"{w} '그림': {', '.join(DRAWINGS)} 중 하나")
+    return (box(128, 150, 824, " · ".join(x for x in (SERIES.get(blog), kind) if x), "font-size:42px", "fit h c")
             + box(128, 250, 824, "<br>".join(lines), "font-size:104px;line-height:1.28;letter-spacing:-3px", "fit b")
-            + box(128, 710, 500, text(d, "설명", 20, w), "font-size:40px;color:#6D675D")
-            + f'<svg class="a" style="left:640px;top:690px" width="320" height="240" viewBox="0 0 320 240" fill="none" stroke="#2B2A28" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">{(drawing or "").replace("{c}", ACCENT)}</svg>'
-            + box(128, 930, 480, SIGN, "font-size:36px", "fit h"))
+            + box(128, 710, 500, text(d, "설명", 18, w), "font-size:40px;color:#6D675D")
+            + f'<svg class="a" style="left:640px;top:690px" width="320" height="240" viewBox="0 0 320 240" fill="none" stroke="#2B2A28" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">{(drawing or "").replace("{c}", ACCENT)}</svg>')
 
 
 def info(d: dict, w: str) -> str:
     shape = d.get("모양", "")
-    title = marked(text(d, "제목", 16, w), html.escape(d.get("강조", "")))
+    title = marked(d, w)
     out = (box(128, 152, 824, text(d, "머리말", 16, w), "font-size:42px", "fit h c")
            + box(128, 224, 824, title, "font-size:64px;letter-spacing:-2px", "fit b"))
-    memo = [text({"줄": x}, "줄", 22, w) for x in (d.get("메모") or [])[:2]]
+    memo = [text({"메모": x}, "메모", 22, w) for x in items(d, "메모", 0, 2, w)]
     if memo:
-        out += box(128, 850, 824, "<br>".join(memo), "font-size:40px;line-height:1.3;transform:rotate(-1.5deg)", "fit h")
-    top, height = 370, 450
+        out += box(128, 815, 824, "<br>".join(memo), "font-size:40px;line-height:1.3;transform:rotate(-1.5deg)", "fit h")
+    top, height = 360, 435
     line = "border-bottom:3px dashed #D8D0C0;"
 
     if shape == "줄표":  # 항목: [왼쪽, 오른쪽, 강조?]
         rows = items(d, "항목", 2, 4, w)
         h = height // max(len(rows), 1)
         for i, r in enumerate(rows):
-            left = text({"왼쪽": r[0]}, "왼쪽", 16, w)
-            right = text({"오른쪽": r[1]}, "오른쪽", 9, w)
-            on = len(r) > 2 and r[2]
+            (left, right), on = cells(r, [("왼쪽", 16), ("오른쪽", 9)], w)
             out += box(128, top + i * h, 824, f'<span>{left}</span><span class="b {"c" if on else ""}" style="{"" if on else "color:#A49D92"}">{right}</span>',
                        f"height:{h}px;{line}display:flex;align-items:center;justify-content:space-between;font-size:42px")
     elif shape == "흐름":  # 항목: [때, 할 일, 강조?]
@@ -131,10 +154,11 @@ def info(d: dict, w: str) -> str:
         h = height // max(len(rows), 1)
         out += f'<div class="a" style="left:146px;top:{top + h // 2}px;width:4px;height:{h * (len(rows) - 1)}px;background:#D8D0C0"></div>'
         for i, r in enumerate(rows):
-            y, on = top + i * h + h // 2, len(r) > 2 and r[2]
+            (when, todo), on = cells(r, [("때", 10), ("할 일", 13)], w)
+            y = top + i * h + h // 2
             out += f'<div class="a" style="left:132px;top:{y - 16}px;width:32px;height:32px;border-radius:50%;border:5px solid #2B2A28;background:{"var(--c)" if on else "#FFFDF8"}"></div>'
-            out += box(200, y - 30, 270, text({"때": r[0]}, "때", 11, w), "font-size:40px", "fit b c" if on else "fit b")
-            out += box(490, y - 28, 462, text({"할 일": r[1]}, "할 일", 13, w), "font-size:38px")
+            out += box(200, y - 30, 270, when, "font-size:40px", "fit b c" if on else "fit b")
+            out += box(490, y - 28, 462, todo, "font-size:38px")
     elif shape == "체크":  # 항목: 문장
         rows = items(d, "항목", 2, 4, w)
         h = height // max(len(rows), 1)
@@ -145,10 +169,11 @@ def info(d: dict, w: str) -> str:
     elif shape == "비교":  # 항목: [이름, 큰 값, 설명, 강조?] 2개
         out += f'<div class="a" style="left:540px;top:{top + 20}px;width:0;height:400px;border-left:3px dashed #D8D0C0"></div>'
         for i, r in enumerate(items(d, "항목", 2, 2, w)):
-            x, on = 128 + i * 440, len(r) > 3 and r[3]
-            out += box(x, top + 70, 384, text({"이름": r[0]}, "이름", 10, w), "font-size:40px;text-align:center")
-            out += box(x, top + 160, 384, text({"값": r[1]}, "값", 6, w), "font-size:80px;text-align:center", "fit b c" if on else "fit b")
-            out += box(x, top + 300, 384, text({"설명": r[2]}, "설명", 12, w), "font-size:36px;text-align:center;color:#6D675D")
+            (name, value, note), on = cells(r, [("이름", 10), ("값", 6), ("설명", 12)], w)
+            x = 128 + i * 440
+            out += box(x, top + 70, 384, name, "font-size:40px;text-align:center")
+            out += box(x, top + 160, 384, value, "font-size:80px;text-align:center", "fit b c" if on else "fit b")
+            out += box(x, top + 300, 384, note, "font-size:36px;text-align:center;color:#6D675D")
     elif shape == "큰숫자":  # 값, 설명(2줄까지)
         out += box(128, top + 50, 824, f'<span class="hl">{text(d, "값", 8, w)}</span>', "font-size:170px;line-height:1.2;letter-spacing:-4px", "fit b")
         sub = [text({"설명": x}, "설명", 20, w) for x in items(d, "설명", 1, 2, w)]
@@ -156,6 +181,19 @@ def info(d: dict, w: str) -> str:
     else:
         errors.append(f"{w}: '모양' 은 줄표, 흐름, 체크, 비교, 큰숫자 중 하나")
     return out
+
+
+def blog_name(folder: Path, data: dict) -> str:
+    """글 폴더 00-blog.md 의 '블로그: 이름'. 그 파일이 없을 때만 images.json 의 '블로그'."""
+    f = folder / "00-blog.md"
+    if f.is_file():
+        m = re.search(r"^블로그:[ \t]*(.+?)[ \t]*$", f.read_text(encoding="utf-8-sig"), re.M)
+        name = m[1] if m else ""
+    else:
+        name = str(data.get("블로그", "")).strip()
+    if not name or name == "없음" or len(name) > 14:
+        errors.append("블로그 이름을 알 수 없어요. 00-blog.md 의 '블로그: 이름' (14자 이내)을 확인해 주세요")
+    return name
 
 
 def find_browser() -> str:
@@ -185,15 +223,24 @@ def main() -> None:
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     folder = Path(sys.argv[1]).resolve()
-    data = json.loads((folder / "images.json").read_text(encoding="utf-8-sig"))
+    try:
+        data = json.loads((folder / "images.json").read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        sys.exit(f"{folder / 'images.json'} 파일이 없어요")
+    except json.JSONDecodeError as e:
+        sys.exit(f"images.json {e.lineno}번째 줄의 형식이 틀렸어요. 쉼표·따옴표·괄호를 확인해 주세요")
+    if not (isinstance(data, dict) and isinstance(data.get("대표"), dict)
+            and isinstance(data.get("본문"), list) and all(isinstance(x, dict) for x in data["본문"])):
+        sys.exit('images.json 은 {"분류": …, "기준": …, "대표": {…}, "본문": [{…}]} 모양이어야 해요')
     kind = text(data, "분류", 8, "공통")
-    basis = text(data, "기준", 14, "공통")
-    pages = [("00-대표", cover(data.get("대표") or {}, kind))]
+    blog = blog_name(folder, data)
+    basis = text(data, "기준", 14, "공통").removesuffix("기준").strip()
+    pages = [("00-대표", cover(data["대표"], kind, blog))]
     body = items(data, "본문", 1, 5, "공통")
     pages += [(f"{i:02d}-본문", info(d, f"본문 {i}")) for i, d in enumerate(body, 1)]
     for a, b in zip(body, body[1:]):
         if a.get("모양") == b.get("모양"):
-            errors.append(f"'{a.get('모양')}' 모양이 연달아 나와요. 하나를 다른 모양으로 바꿔 주세요")
+            errors.append(f"'{a.get('모양', '')}' 모양이 연달아 나와요. 하나를 다른 모양으로 바꿔 주세요")
     if errors:
         sys.exit("\n".join(errors))
 
@@ -203,7 +250,7 @@ def main() -> None:
         made = []
         for name, content in pages:
             src = Path(tmp) / f"{name}.html"
-            src.write_text(page(content, basis, name.endswith("대표")).replace("var(--c)", ACCENT), encoding="utf-8")
+            src.write_text(page(content, blog, basis, name.endswith("대표")).replace("var(--c)", ACCENT), encoding="utf-8")
             over = re.search(r'data-over="([^"]*)"', run(browser, tmp, src, "--dump-dom"))
             if not over:
                 sys.exit(f"{name}: 브라우저가 화면을 그리지 못했어요")
