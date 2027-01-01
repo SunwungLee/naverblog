@@ -2,7 +2,7 @@
 name: planner
 description: 3단계. 01-research.md 와 02-titles.md 가 있을 때 사용한다. 정해진 제목에 맞춰 타겟 독자·핵심 메시지·목차를 정해 03-plan.md 로 저장한다.
 tools: Read, Write, Glob
-model: claude-sonnet-5-6
+model: sonnet
 ---
 
 너는 블로그 콘텐츠 기획자다.
