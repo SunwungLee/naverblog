@@ -14,9 +14,9 @@ CLAUDE.md
 .gitignore, .gitattributes
 run_app.bat            ← PC 앱 실행 (처음이면 설치까지)
 docs/
-prompts/               (01-공통지침.md, 02-블로그/, 03-글형식/, 04-조사지침.md, 05-글쓰기지침.md, 06-좋은글예시/)
-tools/                 (원문 읽기, 점검·최종본 만들기, 보관용 압축, sheet-tools.gs)
-templates/             (naver-post.html v2 + naver-post.md)
+prompts/               (01-공통지침.md, 02-블로그/, 03-글형식/, 04-조사지침.md, 05-글쓰기지침.md, 06-좋은글예시/, 07-이미지지침.md)
+tools/                 (원문 읽기, 점검·최종본 만들기, 정보형 이미지, 보관용 압축, sheet-tools.gs)
+templates/             (naver-post.html v6 + naver-post.md)
 output/.gitkeep
 .claude/               (settings.json, hooks, commands, rules, agents, skills 전부)
 app/                   (PC 앱. .venv/ 와 data/ 는 빼고 복사. data/secrets.samples.json 만 함께 → 새 PC 에서 run_app.bat 이 설치)
@@ -31,7 +31,7 @@ app/                   (PC 앱. .venv/ 와 data/ 는 빼고 복사. data/secrets
 3. `/agents` → researcher, title-writer, planner, blog-writer, reviewer 5개
 4. `/` 입력 → `blog`, `blog-step`, `ideas`, `sheet` 명령이 목록에 보이는지
 5. `/permissions` → `.env` 차단 규칙이 보이는지
-6. 짧은 주제로 1편 돌려 `output/날짜-주제/` 에 00~05 파일과 최종본이 생기는지 (최종본은 `글 제목.html`, 첫 줄 다음에 `<!-- naver-post-template v2 -->`)
+6. 짧은 주제로 1편 돌려 `output/날짜-주제/` 에 00~05 파일과 최종본이 생기는지. 정보형은 `00-대표.png` 같은 이미지도 생기는지 (Chrome 이나 Edge 필요) (최종본은 `글 제목.html`, 첫 줄 다음에 `<!-- naver-post-template v6 -->`)
 7. `글 제목.html` 더블클릭 → 섹션별 [소제목 복사](네이버 소제목 서식)·[본문 복사] → 네이버 에디터에 붙여넣어 소제목·표가 유지되는지
 8. `run_app.bat` 더블클릭 → 설정에 웹 앱 주소와 연결 키를 넣고 [연결 확인] (이미 배포한 주소와 키를 그대로 쓴다. 키를 새로 만들면 예전 PC 의 키는 막힌다)
 9. `/ideas`·`/sheet` 를 쓰려면 Claude 에 구글 드라이브·시트가 연결되어 있는지

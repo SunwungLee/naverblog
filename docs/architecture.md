@@ -16,17 +16,19 @@
 │   ├── 03-글형식/            ← 형식별 지침 (정보형·리뷰형·체험형, 단계 섹션)
 │   ├── 04-조사지침.md        ← ## 소재추천(0) 조사(1)
 │   ├── 05-글쓰기지침.md      ← ## 제목(2) 목차(3) 본문·수정(4) 검토(5, 합격 기준)
-│   └── 06-좋은글예시/        ← 사용자가 통과시킨 글 (블로그이름-형식.md). 말투 기준
-├── tools/                    ← fetch_source.py (공식 원문 읽기), check_post.py (실측·최종본 비교)
+│   ├── 06-좋은글예시/        ← 사용자가 통과시킨 글 (블로그이름-형식.md). 말투 기준
+│   └── 07-이미지지침.md      ← 정보형 이미지(images.json) 쓰는 법
+├── tools/                    ← fetch_source.py(공식 원문), check_post.py(점검), build_post.py(최종본),
+│                               make_images.py(정보형 PNG), pack_post.py(보관 zip), sheet-tools.gs(시트에 붙임)
 ├── templates/
 │   ├── naver-post.html       ← 최종본 템플릿 (tools/build_post.py 가 채운다)
-│   └── naver-post.md         ← 템플릿 채우는 규칙
+│   └── naver-post.md         ← 초안이 최종본으로 바뀌는 규칙
 ├── output/                   ← 글 하나당 폴더 하나 (YYYY-MM-DD-주제/)
 ├── app/                      ← PC 앱 (PyQt6). 구글 시트 + Claude Code → app/README.md
 └── .claude/
     ├── settings.json         ← 권한 (.env 읽기 차단, output/ 쓰기 허용) + 단계 모델 강제 hook
     ├── hooks/                ← force_agent_model.py (에이전트 호출 시 model 값 제거)
-    ├── commands/             ← /blog 주제 (자동), /blog-step 주제 (단계별), PC 앱 전용 /app-title·/app-write·/app-score
+    ├── commands/             ← /blog, /blog-step, /ideas, /sheet, PC 앱 전용 /app-title·/app-write·/app-score
     ├── rules/                ← 공통 규칙 4개 (글쓰기·품질·SEO·자동화)
     ├── agents/               ← 서브 에이전트 5개 (각 파일 model: 로 단계별 모델 지정)
     └── skills/               ← 작업 방법 4개 + 보조 기준표
@@ -59,9 +61,9 @@ flowchart LR
     P3 --> W4["4 blog-writer<br/>본문"]
     W4 --> V5{"5 reviewer<br/>80점 이상 +<br/>사실 오류 0?"}
     V5 -- 불합격 --> W4
-    V5 -- "합격" --> F["글 제목.html<br/>완료 보고"]
+    V5 -- "합격" --> F["글 제목.html<br/>+ 정보형 PNG·zip<br/>→ 드라이브·시트"]
     V5 -- "2회 수정 후에도 불합격" --> H["사용자 판단 요청"]
-    F --> M["사람이 경험·사진 채우고<br/>직접 발행"]
+    F --> M["사람이 이미지·사진 넣고<br/>직접 발행"]
 ```
 
 ## 4. 단계별 흐름
@@ -87,7 +89,7 @@ flowchart LR
 ### 3 planner (목차)
 ```mermaid
 flowchart LR
-    A["01, 02<br/>(사용자 선택 제목 또는 추천 1위)"] --> B["01-공통지침.md<br/>05-글쓰기지침.md ## 목차"] --> C["제목이 약속한 내용 포함<br/>타겟 독자·핵심 메시지<br/>목차·경험담 자리"] --> D["03-plan.md"]
+    A["01, 02<br/>(사용자 선택 제목 또는 추천 1위)"] --> B["01-공통지침.md<br/>05-글쓰기지침.md ## 목차"] --> C["제목이 약속한 내용 포함<br/>타겟 독자·핵심 메시지<br/>목차·경험 메모 자리"] --> D["03-plan.md"]
 ```
 
 > 단계별 모드는 4번 멈춘다: ① 1·2 (조사·제목) → ② 3 목차 → ③ 4 본문 → ④ 5 검토
@@ -95,15 +97,15 @@ flowchart LR
 ### 4 blog-writer (본문)
 ```mermaid
 flowchart LR
-    A["01, 02, 03<br/>(+ 사용자 수정 요청<br/>또는 05 수정 항목)"] --> B["01-공통지침.md<br/>05-글쓰기지침.md ## 본문 (항상)<br/>+ ## 수정 (수정 시)<br/>blog-writing 스킬"] --> C["본문 작성<br/>경험·이미지 빈칸 표시"] --> D["04-draft.md"]
+    A["01, 02, 03<br/>(+ 사용자 수정 요청<br/>또는 05 수정 항목)"] --> B["01-공통지침.md<br/>05-글쓰기지침.md ## 본문 (항상)<br/>+ ## 수정 (수정 시)<br/>blog-writing 스킬"] --> C["본문 작성<br/>(경험 빈칸 없음)"] --> D["04-draft.md<br/>정보형은 images.json 도"]
 ```
 
 ### 5 reviewer (검토)
 ```mermaid
 flowchart LR
     A["01~04"] --> B["01-공통지침.md + 05-글쓰기지침.md<br/>seo-review 스킬<br/>checklist.md"] --> C{"합격?"}
-    C -- 예 --> D["05-review.md<br/>최종 제목 확정<br/>글 제목.html<br/>(check_post.py --finish)"]
-    C -- 아니오 --> E["05-review.md<br/>수정 요청 → 4단계<br/>기존 06 에 ⚠️ 경고 줄"]
+    C -- 예 --> D["05-review.md<br/>최종 제목 확정<br/>글 제목.html<br/>(check_post.py --finish)<br/>정보형은 PNG 도"]
+    C -- 아니오 --> E["05-review.md<br/>수정 요청 → 4단계<br/>기존 최종본에 ⚠️ 경고 줄"]
 ```
 
 ### 수정 요청 (평소 말투)
@@ -130,10 +132,11 @@ flowchart LR
 
 | 표시 | 의미 | 누가 지우나 |
 |---|---|---|
-| `[확인 필요]` | 근거는 있지만 출처로 확인 못 함 | 사람이 확인 후 |
-| `[자료 필요]` | AI가 모르거나 자료를 못 찾음 | 사람이 채운 후 |
-| `[✍️ 직접 경험 추가: ...]` | 경험담 자리 (AI는 경험이 없음) | 사람이 채운 후 |
-| `[🖼️ 이미지: ...]` | 사진 자리 | 사람이 넣은 후 |
+| `[확인 필요]` | 근거는 있지만 출처로 확인 못 함 | 사람이 확인 후 (정보형은 남기면 불합격) |
+| `[자료 필요]` | AI가 모르거나 자료를 못 찾음 | 사람이 채운 후 (정보형은 남기면 불합격) |
+| `[✍️ 직접 경험 추가: ...]` | 경험담 빈칸. **지금은 남기지 않는다** (남으면 점검 도구가 막는다) | — |
+| `[🖼️ 이미지: ...]` | 사람이 넣을 사진 자리 (리뷰형·체험형) | 사람이 넣은 후 |
+| `[🔗 제휴 링크: ...]` | 제휴 링크 자리 | 사람이 링크를 넣은 후 |
 
 다른 표시(`[추정]`, `[모른다]` 등)는 쓰지 않기로 결정했다. → [decisions.md](./decisions.md)
 
