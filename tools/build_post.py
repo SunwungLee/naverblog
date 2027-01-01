@@ -5,7 +5,6 @@
 """
 from __future__ import annotations
 
-import base64
 import html
 import re
 from pathlib import Path
@@ -76,15 +75,6 @@ def _body(text: str, t: str) -> str:
     return "\n".join(out[:-1] if out and out[-1] == blank else out)
 
 
-def _image(folder: Path, name: str) -> str:
-    """정보형 이미지. 본문 복사에 섞이지 않게 .sec-body 밖에 둔다. 저장 버튼은 템플릿의 script 가 단다."""
-    png = folder / f"{name}.png"
-    if not ((folder / "images.json").is_file() and png.is_file()):
-        return ""
-    data = base64.b64encode(png.read_bytes()).decode("ascii")
-    return f'  <div class="sec-img"><img data-name="image-{name[:2]}.png" src="data:image/png;base64,{data}"></div>\n'
-
-
 def build(folder: Path) -> Path:
     t = TEMPLATE.read_text(encoding="utf-8")
     raw = (folder / "04-draft.md").read_text(encoding="utf-8").replace("\r\n", "\n")
@@ -97,18 +87,11 @@ def build(folder: Path) -> Path:
     intro, *parts = re.split(r"^■\s*", rest, flags=re.M)
     secs = [("", intro)] if intro.strip() else []
     secs += [(p.partition("\n")[0].strip(), p.partition("\n")[2]) for p in parts]
-    blocks, number = [], 0
+    blocks = []
     for h, b in secs:
         h = html.escape(re.sub(r"\*\*|\s*\[\d+\]", "", h), quote=False)
         head = f'  <div class="sec-title">{h}</div>\n' if h else ""
-        if not h:
-            image = _image(folder, "00-대표")
-        elif h.startswith("마무리"):
-            image = ""
-        else:
-            number += 1
-            image = _image(folder, f"{number:02d}-본문")
-        blocks.append(f'<div class="sec">\n{head}{image}  <div class="sec-body">\n{_body(b, t)}\n  </div>\n</div>')
+        blocks.append(f'<div class="sec">\n{head}  <div class="sec-body">\n{_body(b, t)}\n  </div>\n</div>')
     content = "\n\n".join(blocks)
     version = re.search(r"<!-- naver-post-template v\d+ -->", t)[0]
     page = re.sub(r"<!--.*?-->\n?", "", t, flags=re.S).replace("<!DOCTYPE html>\n", f"<!DOCTYPE html>\n{version}\n", 1)
